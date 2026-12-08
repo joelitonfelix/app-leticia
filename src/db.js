@@ -124,6 +124,10 @@ const MIGRACOES = [
   alter table grupos add column meta_mensal int default 1000 check (meta_mensal is null or meta_mensal > 0);
   create index registros_dia_id on registros(dia desc, id desc);
   `,
+  // Segunda foto do registro (opcional): por exemplo, o print das métricas da plataforma de questões.
+  `
+  alter table registros add column foto2 bytea, add column foto2_mime text;
+  `,
 ];
 
 async function migrar(pool) {

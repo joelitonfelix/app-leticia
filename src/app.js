@@ -119,7 +119,7 @@ const SELECT_GRUPOS = `
    order by lower(g.nome), g.id`;
 
 const SELECT_REGISTRO = `
-  select r.id, r.usuario_id, u.nome, ${FOTO_V('u')}, r.dia, r.quantidade, r.acertos, r.observacao,
+  select r.id, r.usuario_id, u.nome, ${FOTO_V('u')}, r.dia, r.quantidade, r.acertos, r.observacao, (r.foto2 is not null) as tem_foto2,
          r.criado_em, r.atualizado_em,
          (select count(*) from curtidas c where c.registro_id = r.id) as curtidas,
          exists(select 1 from curtidas c where c.registro_id = r.id and c.usuario_id = $1) as eu_curti
@@ -719,20 +719,21 @@ function criarApp(pool) {
       `select r.${coluna} as dados, r.${mime} as mime from registros r where r.id = $2 and ${VISIVEL('r.usuario_id')}`,
       [req.eu.id, id],
     );
-    if (!rows[0]) throw new Erro(404, 'Foto não encontrada.');
+    if (!rows[0] || !rows[0].dados) throw new Erro(404, 'Foto não encontrada.');
     res.setHeader('Content-Type', rows[0].mime);
     res.setHeader('Cache-Control', 'private, max-age=604800');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(rows[0].dados);
   }
   api.get('/registros/:id/foto', (req, res) => enviarImagem(req, res, 'foto', 'foto_mime', inteiro(req.params.id)));
+  api.get('/registros/:id/foto2', (req, res) => enviarImagem(req, res, 'foto2', 'foto2_mime', inteiro(req.params.id)));
   api.get('/registros/:id/miniatura', (req, res) => enviarImagem(req, res, 'miniatura', 'miniatura_mime', inteiro(req.params.id)));
 
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_FOTO, files: 2, fields: 10 },
+    limits: { fileSize: MAX_FOTO, files: 3, fields: 10 },
   });
-  const receberFotos = (req, res, next) => upload.fields([{ name: 'foto', maxCount: 1 }, { name: 'miniatura', maxCount: 1 }])(req, res, (e) => {
+  const receberFotos = (req, res, next) => upload.fields([{ name: 'foto', maxCount: 1 }, { name: 'miniatura', maxCount: 1 }, { name: 'foto2', maxCount: 1 }])(req, res, (e) => {
     if (e && e.code === 'LIMIT_FILE_SIZE') return next(new Erro(413, 'A foto passa de 8 MB. Envie uma foto menor.'));
     if (e) return next(new Erro(400, 'Não foi possível receber a foto.'));
     next();
@@ -758,6 +759,15 @@ function criarApp(pool) {
     return { foto: foto.buffer, fotoMime, miniatura: miniDados, miniaturaMime: miniMime };
   }
 
+  // Segunda foto (opcional): o print das métricas, por exemplo.
+  function lerFoto2(req) {
+    const f = req.files && req.files.foto2 && req.files.foto2[0];
+    if (!f || !f.size) return null;
+    const mime = tipoDaImagem(f.buffer);
+    if (!mime) throw new Erro(400, 'A segunda foto precisa ser uma imagem JPG, PNG ou WEBP.');
+    return { dados: f.buffer, mime };
+  }
+
   function lerCampos(b) {
     const dia = diaDoRegistro(b.dia);
     const qtd = quantidade(b.quantidade);
@@ -772,10 +782,12 @@ function criarApp(pool) {
   api.post('/registros', receberFotos, async (req, res) => {
     const c = lerCampos(req.body || {});
     const f = lerFotos(req, true);
+    const f2 = lerFoto2(req);
     const { rows } = await pool.query(
-      `insert into registros (usuario_id, dia, quantidade, acertos, observacao, foto, foto_mime, miniatura, miniatura_mime)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
-      [req.eu.id, c.dia, c.quantidade, c.acertos, c.observacao, f.foto, f.fotoMime, f.miniatura, f.miniaturaMime],
+      `insert into registros (usuario_id, dia, quantidade, acertos, observacao, foto, foto_mime, miniatura, miniatura_mime, foto2, foto2_mime)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
+      [req.eu.id, c.dia, c.quantidade, c.acertos, c.observacao, f.foto, f.fotoMime, f.miniatura, f.miniaturaMime,
+        f2 && f2.dados, f2 && f2.mime],
     );
     res.json({ id: rows[0].id });
   });
@@ -787,6 +799,9 @@ function criarApp(pool) {
     if (r.usuario_id !== req.eu.id) throw new Erro(403, 'Só quem registrou pode alterar.');
     const c = lerCampos(req.body || {});
     const f = lerFotos(req, false);
+    const f2 = lerFoto2(req);
+    if (f2) await pool.query('update registros set foto2=$2, foto2_mime=$3 where id=$1', [id, f2.dados, f2.mime]);
+    else if (String((req.body || {}).remover_foto2) === '1') await pool.query('update registros set foto2=null, foto2_mime=null where id=$1', [id]);
     await pool.query(
       `update registros set dia=$2, quantidade=$3, acertos=$4, observacao=$5, atualizado_em=now()
          ${f ? ', foto=$6, foto_mime=$7, miniatura=$8, miniatura_mime=$9' : ''}

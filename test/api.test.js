@@ -157,6 +157,36 @@ test('registrar questões com foto', async () => {
   assert.equal(r.status, 200);
 });
 
+test('segunda foto opcional: envia, mostra, troca e tira', async () => {
+  const f = formRegistro({ dia: HOJE, quantidade: 5 });
+  f.append('foto2', new Blob([PNG], { type: 'image/png' }), 'metricas.png');
+  let r = await ana.post('/api/registros', f);
+  assert.equal(r.status, 200, JSON.stringify(r.dados));
+  const id = r.dados.id;
+  r = await ana.get(`/api/registros/${id}`);
+  assert.equal(r.dados.tem_foto2, true);
+  r = await bruno.get(`/api/registros/${id}/foto2`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'image/png');
+  // sem a segunda foto: 404 e tem_foto2 falso
+  r = await ana.get(`/api/registros/${regAna}`);
+  assert.equal(r.dados.tem_foto2, false);
+  assert.equal((await ana.get(`/api/registros/${regAna}/foto2`)).status, 404);
+  // arquivo que não é imagem
+  const ruim = formRegistro({ dia: HOJE, quantidade: 5 });
+  ruim.append('foto2', new Blob([Buffer.from('texto')]), 'x.txt');
+  r = await ana.post('/api/registros', ruim);
+  assert.equal(r.status, 400);
+  assert.match(r.dados.erro, /segunda foto/);
+  // alterar sem mexer mantém; com remover_foto2 tira
+  r = await ana.put(`/api/registros/${id}`, formRegistro({ dia: HOJE, quantidade: 6 }, { foto: null, miniatura: null }));
+  assert.equal(r.status, 200);
+  assert.equal((await ana.get(`/api/registros/${id}`)).dados.tem_foto2, true);
+  r = await ana.put(`/api/registros/${id}`, formRegistro({ dia: HOJE, quantidade: 6, remover_foto2: 1 }, { foto: null, miniatura: null }));
+  assert.equal((await ana.get(`/api/registros/${id}`)).dados.tem_foto2, false);
+  assert.equal((await ana.del(`/api/registros/${id}`)).status, 200);
+});
+
 test('registro inválido é recusado', async () => {
   const casos = [
     [formRegistro({ dia: HOJE, quantidade: 10 }, { foto: null }), /foto/],

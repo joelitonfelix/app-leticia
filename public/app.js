@@ -620,6 +620,7 @@ function cartaoRegistro(r, { semNome } = {}) {
       ${botaoCurtir(r)}
       <a class="checkin-foto" href="#/registro/${r.id}" aria-label="Ver a foto e os detalhes">
         <img src="/api/registros/${r.id}/miniatura?v=${encodeURIComponent(r.atualizado_em)}" alt="" loading="lazy" decoding="async">
+        ${r.tem_foto2 ? h`<span class="checkin-mais" aria-label="2 fotos">+1</span>` : ''}
       </a>
     </li>`;
 }
@@ -696,6 +697,9 @@ async function telaRegistro(par, id) {
       <a href="/api/registros/${r.id}/foto?v=${encodeURIComponent(r.atualizado_em)}" target="_blank" rel="noopener" class="ficha-foto">
         <img src="/api/registros/${r.id}/foto?v=${encodeURIComponent(r.atualizado_em)}" alt="Foto de comprovação de ${r.nome}">
       </a>
+      ${r.tem_foto2 ? h`<a href="/api/registros/${r.id}/foto2?v=${encodeURIComponent(r.atualizado_em)}" target="_blank" rel="noopener" class="ficha-foto ficha-foto-2">
+        <img src="/api/registros/${r.id}/foto2?v=${encodeURIComponent(r.atualizado_em)}" alt="Segunda foto de ${r.nome}" loading="lazy">
+      </a>` : ''}
       <div class="post-corpo">
         <p class="ficha-num"><strong>${fmtNum(r.quantidade)}</strong> ${r.quantidade === 1 ? 'questão' : 'questões'}</p>
         <dl class="dados">
@@ -749,9 +753,17 @@ async function telaFormRegistro(par, id) {
         <input type="file" name="foto" accept="image/*" data-acao-mudar="previa-foto" class="so-leitor">
         <span class="foto-previa" id="previa">
           ${editando ? h`<img src="/api/registros/${id}/miniatura?v=${encodeURIComponent(r.atualizado_em)}" alt="">` : ''}
-          <span class="foto-convite">${ICO.camera}<strong>${editando ? 'Trocar a foto' : 'Foto das questões'}</strong><small>${editando ? 'Opcional. Sem foto nova, fica a atual.' : 'Tire uma foto ou escolha da galeria para comprovar.'}</small></span>
+          <span class="foto-convite">${ICO.camera}<strong>${editando ? 'Trocar a foto' : 'Foto das questões'}</strong><small>${editando ? 'Sem foto nova, fica a atual.' : 'Obrigatória. Tire uma foto ou escolha da galeria para comprovar.'}</small></span>
         </span>
       </label>
+      <label class="foto-escolha foto-escolha-2">
+        <input type="file" name="foto2" accept="image/*" data-acao-mudar="previa-foto" class="so-leitor">
+        <span class="foto-previa">
+          ${editando && r.tem_foto2 ? h`<img src="/api/registros/${id}/foto2?v=${encodeURIComponent(r.atualizado_em)}" alt="">` : ''}
+          <span class="foto-convite">${ICO.camera}<strong>${editando && r.tem_foto2 ? 'Trocar a 2ª foto' : 'Segunda foto'}</strong><small>Opcional. Por exemplo, o print das suas métricas na plataforma de questões.</small></span>
+        </span>
+      </label>
+      ${editando && r.tem_foto2 ? h`<label class="marcar"><input type="checkbox" name="remover_foto2"> Tirar a segunda foto</label>` : ''}
       <div class="dupla">
         <label class="campo"><span>Questões feitas</span><input name="quantidade" type="number" inputmode="numeric" min="1" max="${E.maxQuestoes}" required value="${r.quantidade}"></label>
         <label class="campo"><span>Acertos <small>(opcional)</small></span><input name="acertos" type="number" inputmode="numeric" min="0" max="${E.maxQuestoes}" value="${r.acertos ?? ''}"></label>
@@ -1164,20 +1176,22 @@ const FORMS = {
     fd.append('acertos', form.acertos.value);
     fd.append('dia', form.dia.value);
     fd.append('observacao', form.observacao.value);
-    if (arquivo) {
-      const botao = form.querySelector('[type="submit"]');
-      const rotulo = botao.textContent;
-      botao.textContent = 'Preparando a foto…';
-      try {
+    const arquivo2 = form.foto2.files[0];
+    if (form.remover_foto2 && form.remover_foto2.checked && !arquivo2) fd.append('remover_foto2', '1');
+    const botao = form.querySelector('[type="submit"]');
+    const rotulo = botao.textContent;
+    try {
+      if (arquivo || arquivo2) botao.textContent = 'Preparando as fotos…';
+      if (arquivo) {
         const img = await carregarImagem(arquivo);
         fd.append('foto', await reduzir(img, 1600, 0.82), 'foto.jpg');
         fd.append('miniatura', await reduzir(img, 600, 0.75), 'miniatura.jpg');
-        botao.textContent = 'Enviando…';
-        await salvarRegistro(id, fd);
-      } finally { botao.textContent = rotulo; }
-    } else {
+      }
+      // A segunda foto costuma ser um print com letras pequenas: fica um pouco maior e mais nítida.
+      if (arquivo2) fd.append('foto2', await reduzir(await carregarImagem(arquivo2), 2000, 0.85), 'foto2.jpg');
+      if (arquivo || arquivo2) botao.textContent = 'Enviando…';
       await salvarRegistro(id, fd);
-    }
+    } finally { botao.textContent = rotulo; }
   },
   async 'novo-usuario'(form) {
     await api('POST', '/api/usuarios', { nome: form.nome.value, usuario: form.usuario.value, perfil: form.perfil.value, senha: form.senha.value, grupo_id: form.grupo.value || null });
@@ -1454,7 +1468,7 @@ const MUDANCAS = {
   'escolher-desafio'(el) { location.hash = `#/ranking?periodo=desafio&desafio=${el.value}`; },
   async 'previa-foto'(el) {
     const arquivo = el.files[0];
-    const previa = $('#previa');
+    const previa = el.closest('.foto-escolha').querySelector('.foto-previa');
     previa.querySelectorAll('img').forEach((i) => i.remove());
     if (!arquivo) return;
     const url = URL.createObjectURL(arquivo);
@@ -1465,7 +1479,7 @@ const MUDANCAS = {
     img.onerror = () => { URL.revokeObjectURL(url); img.remove(); };
     previa.prepend(img);
     const t = previa.querySelector('.foto-convite strong');
-    if (t) t.textContent = 'Trocar a foto';
+    if (t) t.textContent = el.name === 'foto2' ? 'Trocar a 2ª foto' : 'Trocar a foto';
   },
 };
 
