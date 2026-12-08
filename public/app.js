@@ -85,51 +85,45 @@ const ICO = {
 };
 
 // ---------- estado e API ----------
-const E = { eu: null, grupos: [], desafios: [], hoje: null, perfis: {}, senhaMin: 8, diasParaTras: 60, maxQuestoes: 2000, configurado: true };
+const E = { eu: null, grupos: [], hoje: null, perfis: {}, senhaMin: 8, diasParaTras: 1, maxQuestoes: 2000, configurado: true };
 const ehAdmin = () => E.eu && E.eu.perfil === 'admin';
 
-// ---------- grupos ----------
-// O grupo escolhido fica guardado no aparelho; se a pessoa saiu dele, vale o primeiro da lista.
+// ---------- desafios ----------
+// Grupo e desafio são a mesma coisa para quem usa: cada desafio tem nome, código de convite, início,
+// fim, meta e participantes. No código e na API continua o nome "grupo".
+// O desafio escolhido fica guardado no aparelho; se a pessoa saiu dele, vale o primeiro da lista
+// (a API manda primeiro os em andamento, depois os que vão começar e por fim os encerrados).
 function grupoAtual() {
   const id = Number(localStorage.getItem('grupo'));
   return E.grupos.find((g) => g.id === id) || E.grupos[0] || null;
 }
 const escolherGrupo = (id) => localStorage.setItem('grupo', String(id));
 const ehDono = (g) => !!g && g.papel === 'dono';
-// Atualiza os grupos e os desafios de todos eles (estes aparecem na barra da esquerda e em Mais).
 async function atualizarGrupos() {
-  [E.grupos, E.desafios] = await Promise.all([api('GET', '/api/grupos'), api('GET', '/api/desafios')]);
+  E.grupos = await api('GET', '/api/grupos');
   const nav = $('#nav-desafios');
   if (nav) nav.innerHTML = paraHtml(blocoLateral());
 }
 
-// Desafios em andamento e os que vão começar, de todos os meus grupos.
-const desafiosAtivos = () => E.desafios.filter((d) => d.situacao !== 'encerrado');
-const linkDesafio = (d) => `#/ranking?periodo=desafio&desafio=${d.id}&grupo=${d.grupo_id}`;
+const SITUACAO_DESAFIO = { andamento: 'Em andamento', futuro: 'Ainda vai começar', encerrado: 'Encerrado' };
+const linkDesafio = (g) => `#/ranking?grupo=${g.id}`;
 function quandoDesafio(d) {
   if (d.situacao === 'futuro') return `começa em ${dataCurta(d.inicio)}`;
+  if (d.situacao === 'encerrado') return `encerrado em ${dataCurta(d.fim)}`;
   const falta = diasEntre(E.hoje, d.fim);
   return falta === 0 ? 'último dia hoje' : (falta === 1 ? 'falta 1 dia' : `faltam ${falta} dias`);
 }
-function blocoMeusDesafios() {
-  const lista = desafiosAtivos();
-  const aberto = new URLSearchParams(location.hash.split('?')[1] || '');
-  const atual = aberto.get('periodo') === 'desafio' ? Number(aberto.get('desafio')) : null;
-  return h`
-    <p class="nav-titulo">Meus desafios</p>
-    ${lista.length ? h`<ul>${lista.map((d) => h`<li><a class="nav-desafio" href="${linkDesafio(d)}" ${d.id === atual ? cru('aria-current="page"') : ''}>
-      ${ICO.desafio}<span><strong>${d.nome}</strong><small>${d.grupo_nome} · ${quandoDesafio(d)}</small></span></a></li>`)}</ul>`
-      : h`<p class="nav-vazio">Nenhum desafio agora. <a href="#/desafios">Ver desafios</a></p>`}`;
-}
-// Barra da esquerda (computador e tablet): meus desafios e meus grupos, com o atalho para criar grupo.
+// Barra da esquerda (computador e tablet): os meus desafios e o atalho para criar um.
 function blocoLateral() {
   const aberto = location.hash.match(/^#\/grupo\/(\d+)/);
-  const grupoAberto = aberto ? Number(aberto[1]) : null;
-  return h`${blocoMeusDesafios()}
-    <p class="nav-titulo nav-titulo-grupos">Meus grupos</p>
-    ${E.grupos.length ? h`<ul>${E.grupos.map((g) => h`<li><a class="nav-desafio" href="#/grupo/${g.id}" ${g.id === grupoAberto ? cru('aria-current="page"') : ''}>
-      ${ICO.grupo}<span><strong>${g.nome}</strong><small>${plural(g.membros, 'pessoa', 'pessoas')}${g.papel === 'dono' ? ' · você é dono' : ''}</small></span></a></li>`)}</ul>` : ''}
-    <a class="nav-criar" href="#/grupos">${ICO.nova}<span>Criar grupo</span></a>`;
+  const ranking = location.hash.startsWith('#/ranking') || location.hash.startsWith('#/mural');
+  const atual = aberto ? Number(aberto[1]) : (ranking && grupoAtual() ? grupoAtual().id : null);
+  return h`
+    <p class="nav-titulo">Meus desafios</p>
+    ${E.grupos.length ? h`<ul>${E.grupos.map((g) => h`<li><a class="nav-desafio ${g.situacao === 'encerrado' ? 'nav-encerrado' : ''}" href="${linkDesafio(g)}" ${g.id === atual ? cru('aria-current="page"') : ''}>
+      ${ICO.desafio}<span><strong>${g.nome}</strong><small>${quandoDesafio(g)} · ${plural(g.membros, 'pessoa', 'pessoas')}</small></span></a></li>`)}</ul>`
+      : h`<p class="nav-vazio">Você ainda não está em nenhum desafio.</p>`}
+    <a class="nav-criar" href="#/grupos">${ICO.nova}<span>Criar desafio</span></a>`;
 }
 const linkConvite = (codigo) => `${location.origin}/#/convite/${codigo}`;
 
@@ -237,19 +231,19 @@ function moldura(rota, { titulo, voltar, conteudo }) {
   window.scrollTo(0, 0);
 }
 
-// Fileira de grupos no alto do ranking, do mural e dos desafios: toca para trocar de grupo.
+// Fileira de desafios no alto do ranking e do mural: toca para trocar de desafio.
 function trocaGrupo() {
   const atual = grupoAtual();
-  return h`<div class="grupos-chips" role="group" aria-label="Grupo">
+  return h`<div class="grupos-chips" role="group" aria-label="Desafio">
     ${E.grupos.map((g) => h`<button type="button" class="chip" data-acao="escolher-grupo" data-id="${g.id}" aria-pressed="${g.id === atual.id ? 'true' : 'false'}">${g.nome}</button>`)}
-    <a class="chip chip-mais" href="#/grupos">${ICO.nova}<span>Grupo</span></a>
+    <a class="chip chip-mais" href="#/grupos">${ICO.nova}<span>Desafio</span></a>
   </div>`;
 }
 
 const semGrupo = h`<div class="vazio-grande">
-  <p><strong>Você ainda não está em nenhum grupo.</strong></p>
-  <p>Crie um grupo e convide os amigos com o código, ou entre no grupo de alguém com o código que te passaram.</p>
-  <div class="botoes"><a class="botao primario" href="#/grupos">Criar ou entrar em um grupo</a></div>
+  <p><strong>Você ainda não está em nenhum desafio.</strong></p>
+  <p>Crie um desafio e convide os amigos com o código, ou entre no desafio de alguém com o código que te passaram.</p>
+  <div class="botoes"><a class="botao primario" href="#/grupos">Criar ou entrar em um desafio</a></div>
 </div>`;
 
 // Vai para outra tela sem deixar a anterior no botão "voltar" do navegador (usado depois de salvar ou excluir).
@@ -307,13 +301,13 @@ function telaPrimeiroAcesso() {
   document.title = 'Primeiro acesso | Study Rats';
   telaSolta(h`
     <h1>Primeiro acesso</h1>
-    <p>Crie a conta da administradora e o primeiro grupo. Depois, é só mandar o link do site para os amigos.</p>
+    <p>Crie a conta da administradora e o primeiro desafio. Depois, é só mandar o link do site para os amigos.</p>
     <form data-form="primeiro-acesso" novalidate>
       <label class="campo"><span>Seu nome</span><input name="nome" required maxlength="80" autocomplete="name"></label>
       <label class="campo"><span>Nome de usuário</span><input name="usuario" required maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false"><small>Sem espaços nem acentos. Exemplo: leticia</small></label>
       ${campoSenha('senha', 'Senha', 'new-password', `No mínimo ${E.senhaMin} caracteres.`)}
       ${campoSenha('senha2', 'Repita a senha', 'new-password')}
-      <label class="campo"><span>Nome do grupo</span><input name="grupo" required maxlength="60" autocomplete="off" placeholder="Ex.: Amigas do cursinho"></label>
+      <label class="campo"><span>Nome do desafio</span><input name="grupo" required maxlength="60" autocomplete="off" placeholder="Ex.: Reta final da prova"><small>Começa hoje e dura 30 dias. Dá para mudar as datas e pôr uma meta depois.</small></label>
       <button type="submit" class="botao primario largo">Começar</button>
     </form>`);
 }
@@ -338,7 +332,7 @@ function telaInicio() {
     <section class="inicio-hero">
       <p class="inicio-selo">Ranking de questões entre amigos</p>
       <h1>Estude junto. <span class="tom">Compare as questões com os amigos.</span></h1>
-      <p class="inicio-texto">Registre quantas questões você fez, com uma foto para comprovar, e veja quem está na frente nos últimos 7 dias, nos últimos 30 e em cada desafio.</p>
+      <p class="inicio-texto">Registre quantas questões você fez, com uma foto para comprovar, e veja quem está na frente em cada desafio e nos últimos 7 dias.</p>
       <div class="botoes botoes-coluna">
         <a class="botao primario grande" href="#/criar-conta">Criar minha conta</a>
         <a class="botao secundario grande" href="#/entrar">Já tenho conta</a>
@@ -351,15 +345,15 @@ function telaInicio() {
     <h2 class="inicio-h2">Como <span class="tom">funciona</span></h2>
     <ol class="inicio-passos">
       ${passo(1, 'Crie a sua conta', 'Só nome, usuário e senha. Leva um minuto.')}
-      ${passo(2, 'Monte o seu grupo', 'Crie um grupo e mande o código para os amigos, ou entre no grupo de alguém.')}
+      ${passo(2, 'Crie um desafio', 'Escolha o início, o fim e a meta, e mande o código para os amigos. Ou entre no desafio de alguém.')}
       ${passo(3, 'Registre e compare', 'A cada bloco de questões, tire uma foto e registre. O ranking atualiza na hora.')}
     </ol>
     <h2 class="inicio-h2">O que <span class="tom">tem</span></h2>
     <ul class="inicio-recursos">
-      ${recurso(ICO.ranking, 'Ranking', '7 dias, 30 dias e desafios com data para acabar e meta.')}
+      ${recurso(ICO.ranking, 'Ranking e pódio', 'Classificação do desafio e dos últimos 7 dias. No fim, pódio com os três primeiros.')}
       ${recurso(ICO.mural, 'Mural com fotos', 'Veja os registros dos amigos e curta.')}
       ${recurso(ICO.fogo, 'Sequência de dias', 'Quantos dias seguidos você estudou e quanto acertou.')}
-      ${recurso(ICO.grupo, 'Vários grupos', 'Turma do cursinho, amigas da faculdade: as suas questões contam em todos.')}
+      ${recurso(ICO.desafio, 'Vários desafios', 'Turma do cursinho, amigas da faculdade: as suas questões contam em todos.')}
     </ul>
     <section class="inicio-fim">
       <h2>Bora começar?</h2>
@@ -387,25 +381,25 @@ function telaLogin(convite) {
     <p class="nota">Esqueceu a senha? Peça à administradora para criar uma nova.</p>`);
 }
 
-// Criar conta. O código de convite é opcional: sem ele, a pessoa cria ou entra num grupo depois.
+// Criar conta. O código de convite é opcional: sem ele, a pessoa cria ou entra num desafio depois.
 function telaCadastro(codigo) {
   document.title = 'Criar conta | Study Rats';
   telaSolta(h`
     <h1>Criar conta</h1>
-    <p id="convite-info">${codigo ? 'Conferindo o convite…' : 'Leva um minuto. Depois você cria um grupo ou entra no grupo dos amigos.'}</p>
+    <p id="convite-info">${codigo ? 'Conferindo o convite…' : 'Leva um minuto. Depois você cria um desafio ou entra no desafio dos amigos.'}</p>
     <form data-form="cadastro" novalidate>
       <label class="campo"><span>Seu nome</span><input name="nome" required maxlength="80" autocomplete="name"></label>
       <label class="campo"><span>Nome de usuário</span><input name="usuario" required maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false"><small>Sem espaços nem acentos. É o que você vai digitar para entrar.</small></label>
       ${campoSenha('senha', 'Senha', 'new-password', `No mínimo ${E.senhaMin} caracteres.`)}
       ${campoSenha('senha2', 'Repita a senha', 'new-password')}
-      <label class="campo"><span>Código de convite <small>(opcional)</small></span><input name="codigo" maxlength="9" value="${codigo || ''}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex.: K7M2QX" class="campo-codigo"><small>Se um amigo te mandou um código, coloque aqui para entrar direto no grupo dele.</small></label>
-      <button type="submit" class="botao primario largo">${codigo ? 'Criar conta e entrar no grupo' : 'Criar conta'}</button>
+      <label class="campo"><span>Código de convite <small>(opcional)</small></span><input name="codigo" maxlength="9" value="${codigo || ''}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex.: K7M2QX" class="campo-codigo"><small>Se um amigo te mandou um código, coloque aqui para entrar direto no desafio dele.</small></label>
+      <button type="submit" class="botao primario largo">${codigo ? 'Criar conta e entrar no desafio' : 'Criar conta'}</button>
     </form>
     <div class="botoes botoes-coluna"><a class="botao secundario" href="${codigo ? `#/entrar?convite=${codigo}` : '#/entrar'}">Já tenho conta</a></div>
     ${codigo ? '' : h`<p class="nota"><a href="#/">Voltar para o início</a></p>`}`);
   if (codigo) {
     api('GET', `/api/convite/${encodeURIComponent(codigo)}`)
-      .then((c) => { const el = $('#convite-info'); if (el) el.textContent = `Você recebeu um convite para o grupo "${c.nome}" (${plural(c.membros, 'pessoa', 'pessoas')}).`; })
+      .then((c) => { const el = $('#convite-info'); if (el) el.textContent = `Você recebeu um convite para o desafio "${c.nome}" (${dataBr(c.inicio)} a ${dataBr(c.fim)}, ${plural(c.membros, 'pessoa', 'pessoas')}).`; })
       .catch((e) => { const el = $('#convite-info'); if (el) el.textContent = e.message; });
   }
 }
@@ -426,21 +420,12 @@ function telaTrocarSenhaObrigatoria() {
 
 // ---------- Ranking ----------
 const PERIODOS = [
-  { id: '7', rotulo: '7 dias' },
-  { id: 'mes', rotulo: 'Mês' },
-  { id: '30', rotulo: '30 dias' },
   { id: 'desafio', rotulo: 'Desafio' },
+  { id: '7', rotulo: '7 dias' },
 ];
-const nomeDoMes = (iso) => { const [a, m] = partesData(iso); return `${MESES[m - 1][0].toUpperCase()}${MESES[m - 1].slice(1)} de ${a}`; };
-const SITUACAO_DESAFIO = { andamento: 'Em andamento', futuro: 'Ainda vai começar', encerrado: 'Encerrado' };
 
 function textoPeriodo(r) {
   if (r.periodo === '7') return `Últimos 7 dias, de ${dataCurta(r.de)} até hoje`;
-  if (r.periodo === '30') return `Últimos 30 dias, de ${dataCurta(r.de)} até hoje`;
-  if (r.periodo === 'mes') {
-    const falta = diasEntre(r.hoje, r.ate);
-    return `${nomeDoMes(r.de)}, ${falta === 0 ? 'último dia do mês' : `${plural(falta, 'dia', 'dias')} para acabar o mês`}`;
-  }
   const d = r.desafio;
   const falta = diasEntre(r.hoje, d.fim);
   let quando;
@@ -512,44 +497,29 @@ function podio(r) {
       <h2 class="podio-desafio">${r.desafio.nome}</h2>
       <p class="podio-vencedor">${vencedores.filter((l) => l.posicao === 1).map((l) => primeiroNome(l.nome)).join(' e ')} ${vencedores.filter((l) => l.posicao === 1).length > 1 ? 'venceram' : 'venceu'}!</p>
       <ol class="podio">${vencedores.map(degrau)}</ol>
-      <p class="podio-resumo">${fmtNum(r.total)} questões no grupo${meta ? ` · ${plural(bateram, 'pessoa bateu', 'pessoas bateram')} a meta de ${fmtNum(meta)}` : ''}${minha && minha.questoes ? ` · você ficou em ${minha.posicao}º lugar` : ''}</p>
+      <p class="podio-resumo">${fmtNum(r.total)} questões no desafio${meta ? ` · ${plural(bateram, 'pessoa bateu', 'pessoas bateram')} a meta de ${fmtNum(meta)}` : ''}${minha && minha.questoes ? ` · você ficou em ${minha.posicao}º lugar` : ''}</p>
     </section>`;
 }
 
 async function telaRanking(par) {
-  // Link de um desafio (barra da esquerda, Mais) traz o grupo dele: passa a ser o grupo escolhido.
-  if (par.get('grupo')) escolherGrupo(Number(par.get('grupo')));
-  const periodo = PERIODOS.some((p) => p.id === par.get('periodo')) ? par.get('periodo') : (sessionStorage.getItem('periodo') || '7');
-  sessionStorage.setItem('periodo', periodo);
+  // Link de um desafio (barra da esquerda, configurações) traz o id dele: passa a ser o escolhido.
+  if (par.get('grupo')) {
+    escolherGrupo(Number(par.get('grupo')));
+    // Tira o id do endereço: senão, ao trocar de desafio pela fileira de cima, ele voltaria a valer.
+    par.delete('grupo');
+    history.replaceState(null, '', `#/ranking${par.toString() ? `?${par}` : ''}`);
+  }
+  const periodo = PERIODOS.some((p) => p.id === par.get('periodo')) ? par.get('periodo') : (sessionStorage.getItem('periodo') || 'desafio');
+  sessionStorage.setItem('periodo', PERIODOS.some((p) => p.id === periodo) ? periodo : 'desafio');
   moldura('ranking', { titulo: 'Ranking', conteudo: carregando });
   await atualizarGrupos();
   const g = grupoAtual();
   if (!g) { pintar(semGrupo); return; }
-  let desafios = [];
-  let desafioId = null;
-  if (periodo === 'desafio') {
-    desafios = await api('GET', `/api/desafios?grupo=${g.id}`);
-    // O desafio do endereço pode ser de outro grupo (depois de trocar de grupo): aí vale o primeiro deste.
-    const pedido = Number(par.get('desafio'));
-    desafioId = desafios.some((d) => d.id === pedido) ? pedido : ((desafios[0] && desafios[0].id) || null);
-  }
   const seletor = h`
     <div class="segmentos" role="group" aria-label="Período do ranking">
       ${PERIODOS.map((p) => h`<a href="#/ranking?periodo=${p.id}" class="segmento" ${p.id === periodo ? cru('aria-current="true"') : ''}>${p.rotulo}</a>`)}
     </div>`;
-
-  if (periodo === 'desafio' && !desafioId) {
-    pintar(h`${trocaGrupo()}${seletor}
-      <div class="vazio-grande">
-        <p><strong>Nenhum desafio neste grupo ainda.</strong></p>
-        <p>Um desafio é uma competição com data de início e fim (por exemplo, "Reta final até a prova").</p>
-        ${ehDono(g) ? h`<div class="botoes"><a class="botao primario" href="#/desafios">Criar desafio</a></div>` : h`<p class="suave">Peça a quem é dono do grupo para criar um.</p>`}
-      </div>`);
-    return;
-  }
-
-  const q = periodo === 'desafio' ? `periodo=desafio&desafio=${desafioId}` : `periodo=${periodo}`;
-  const r = await api('GET', `/api/ranking?grupo=${g.id}&${q}`);
+  const r = await api('GET', `/api/ranking?grupo=${g.id}&periodo=${PERIODOS.some((p) => p.id === periodo) ? periodo : 'desafio'}`);
   const minha = r.linhas.find((l) => l.usuario_id === E.eu.id);
   const lider = r.linhas[0] ? r.linhas[0].questoes : 0;
   const meta = r.meta;
@@ -562,11 +532,13 @@ async function telaRanking(par) {
       if (acima) frase = `Faltam ${plural(acima.questoes - minha.questoes + 1, 'questão', 'questões')} para passar ${primeiroNome(acima.nome)}.`;
     }
   }
-  const rotulo = r.desafio ? `Suas questões em ${r.desafio.nome}`
-    : r.periodo === 'mes' ? `Suas questões em ${MESES[partesData(r.de)[1] - 1]}` : `Suas questões nos últimos ${r.periodo} dias`;
+  const noDesafio = r.periodo === 'desafio';
+  const futuro = r.desafio.situacao === 'futuro';
+  if (noDesafio && futuro) frase = `O desafio começa em ${dataCurta(r.desafio.inicio)}. Até lá, o ranking fica zerado.`;
+  const rotulo = noDesafio ? 'Suas questões no desafio' : 'Suas questões nos últimos 7 dias';
   const feitas = minha ? minha.questoes : 0;
   const pctMeta = meta ? Math.round((feitas * 100) / meta) : 0;
-  const encerrado = r.desafio && r.hoje > r.desafio.fim;
+  const encerrado = noDesafio && r.desafio.situacao === 'encerrado';
   pintar(h`
     ${trocaGrupo()}
     ${encerrado ? podio(r) : ''}
@@ -586,28 +558,22 @@ async function telaRanking(par) {
       <nav class="destaque-acoes" aria-label="Atalhos">
         <a href="#/registrar">${ICO.nova}<span>Registrar</span></a>
         <a href="#/mural">${ICO.mural}<span>Mural</span></a>
-        <a href="#/desafios">${ICO.desafio}<span>Desafios</span></a>
-        <a href="#/grupo/${g.id}">${ICO.grupo}<span>Grupo</span></a>
+        <button type="button" data-acao="convidar" data-codigo="${g.codigo}" data-nome="${g.nome}">${ICO.compartilhar}<span>Convidar</span></button>
+        <a href="#/grupo/${g.id}">${ICO.desafio}<span>Desafio</span></a>
       </nav>
     </section>
     ${seletor}
-    ${periodo === 'desafio' && desafios.length > 1 ? h`
-      <label class="campo campo-desafio"><span class="so-leitor">Desafio</span>
-        <select data-acao-mudar="escolher-desafio">
-          ${desafios.map((d) => h`<option value="${d.id}" ${d.id === desafioId ? cru('selected') : ''}>${d.nome} (${SITUACAO_DESAFIO[d.situacao].toLowerCase()})</option>`)}
-        </select>
-      </label>` : ''}
-    <div class="secao-topo"><h2>${encerrado ? 'Classificação final' : 'Classificação'}</h2><span>${fmtNum(r.total)} questões no grupo</span></div>
+    <div class="secao-topo"><h2>${encerrado ? 'Classificação final' : 'Classificação'}</h2><span>${fmtNum(r.total)} questões ${noDesafio ? 'no desafio' : 'em 7 dias'}</span></div>
     <p class="periodo">${textoPeriodo(r)}${meta ? ` · meta de ${fmtNum(meta)} por pessoa` : ''}</p>
     <ol class="ranking">${r.linhas.map((l) => linhaRanking(l, lider, meta))}</ol>
     ${r.linhas.length < 2 ? h`<div class="vazio-grande"><p><strong>O ranking fica mais divertido com os amigos.</strong></p>
-      <p>Mande o código <strong class="codigo-curto">${g.codigo}</strong> para eles entrarem no grupo.</p>
+      <p>Mande o código <strong class="codigo-curto">${g.codigo}</strong> para eles entrarem no desafio.</p>
       <div class="botoes"><button type="button" class="botao primario" data-acao="convidar" data-codigo="${g.codigo}" data-nome="${g.nome}">${ICO.compartilhar} Convidar amigos</button></div></div>` : ''}
-    ${r.desafio ? h`
+    ${noDesafio ? h`
       <h2 class="titulo-secao">Check-ins do desafio</h2>
       <ul class="feed" id="posts"></ul>
       ${botaoMais(`grupo=${g.id}&de=${r.desafio.inicio}&ate=${r.desafio.fim}`)}` : ''}`);
-  if (r.desafio) {
+  if (noDesafio) {
     const n = await carregarRegistros($('#posts'), `grupo=${g.id}&de=${r.desafio.inicio}&ate=${r.desafio.fim}`, {});
     if (!n) $('#posts').outerHTML = paraHtml(h`<p class="vazio">Ninguém fez check-in neste desafio ainda.</p>`);
   }
@@ -690,7 +656,7 @@ async function telaMural() {
     ${botaoMais(`grupo=${g.id}`)}`);
   const n = await carregarRegistros($('#posts'), `grupo=${g.id}`, {});
   if (!n) {
-    $('#posts').outerHTML = paraHtml(h`<div class="vazio-grande"><p><strong>Ninguém do grupo registrou questões ainda.</strong></p>
+    $('#posts').outerHTML = paraHtml(h`<div class="vazio-grande"><p><strong>Ninguém do desafio registrou questões ainda.</strong></p>
       <p>Seja a primeira pessoa: tire uma foto das questões feitas e registre.</p>
       <div class="botoes"><a class="botao primario" href="#/registrar">Registrar questões</a></div></div>`);
   }
@@ -855,7 +821,7 @@ function telaPerfil() {
     conteudo: h`
       <div class="perfil-previa">${avatar(E.eu, true, 'avatar-gigante')}</div>
       <p class="perfil-nome">${E.eu.nome}</p>
-      <p class="nota perfil-nota">A foto aparece no ranking, no mural e nos seus grupos. Só quem está em algum grupo com você vê.</p>
+      <p class="nota perfil-nota">A foto aparece no ranking, no mural e nos seus desafios. Só quem está em algum desafio com você vê.</p>
       <div class="botoes botoes-coluna perfil-botoes">
         <label class="botao primario grande">
           <input type="file" accept="image/*" class="so-leitor" data-acao-mudar="foto-perfil">
@@ -885,20 +851,18 @@ async function telaMais() {
   const item = (href, titulo, texto) => h`<li><a class="menu-item" href="${href}"><span><strong>${titulo}</strong><br><span class="suave">${texto}</span></span>${ICO.seta}</a></li>`;
   moldura('mais', { titulo: 'Configurações', conteudo: carregando });
   await atualizarGrupos();
-  const ativos = desafiosAtivos();
   pintar(h`
       <a class="perfil-cartao" href="#/perfil">
         ${avatar(E.eu, true, 'avatar-grande')}
         <span><strong>${E.eu.nome}</strong><small>${E.eu.foto_v ? 'Trocar a foto de perfil' : 'Adicionar uma foto de perfil'}</small></span>
         ${ICO.seta}
       </a>
-      ${ativos.length ? h`
+      ${E.grupos.length ? h`
         <h2 class="titulo-secao titulo-primeiro">Meus desafios</h2>
-        <ul class="menu">${ativos.map((d) => item(linkDesafio(d), d.nome, `${d.grupo_nome} · ${quandoDesafio(d)}`))}</ul>
+        <ul class="menu">${E.grupos.map((g) => item(`#/grupo/${g.id}`, g.nome, `${quandoDesafio(g)} · ${plural(g.membros, 'pessoa', 'pessoas')}`))}</ul>
         <h2 class="titulo-secao">Opções</h2>` : ''}
       <ul class="menu">
-        ${item('#/grupos', 'Meus grupos', 'Criar, entrar com código e convidar amigos')}
-        ${item('#/desafios', 'Desafios', 'As competições do grupo')}
+        ${item('#/grupos', 'Criar ou entrar em um desafio', 'Novo desafio, entrar com código e convidar amigos')}
         ${item('#/instalar', 'Instalar no celular', 'Deixar o app na tela inicial')}
         ${item('#/senha', 'Trocar minha senha', 'Escolher uma senha nova')}
       </ul>
@@ -949,77 +913,50 @@ function telaInstalar() {
 }
 
 // ---------- Desafios ----------
+// Um desafio = nome, início, fim, meta total (opcional), código de convite e participantes.
 function formDesafio(d = {}) {
   const inicio = d.inicio || E.hoje;
   const fim = d.fim || somarDias(E.hoje, 29);
   return h`
-    <label class="campo"><span>Nome do desafio</span><input name="nome" required maxlength="80" value="${d.nome || ''}" placeholder="Ex.: Reta final até a prova" autocomplete="off"></label>
+    <label class="campo"><span>Nome do desafio</span><input name="nome" required maxlength="60" value="${d.nome || ''}" placeholder="Ex.: Reta final até a prova" autocomplete="off"></label>
     <div class="dupla">
       <label class="campo"><span>Começa em</span><input name="inicio" type="date" required value="${inicio}"></label>
       <label class="campo"><span>Termina em</span><input name="fim" type="date" required value="${fim}"></label>
     </div>
-    <label class="campo"><span>Meta por pessoa <small>(opcional)</small></span><input name="meta" type="number" inputmode="numeric" min="1" value="${d.meta || ''}" placeholder="Ex.: 1000 questões"></label>`;
+    <label class="campo"><span>Meta por pessoa <small>(opcional)</small></span><input name="meta" type="number" inputmode="numeric" min="1" value="${d.meta || ''}" placeholder="Ex.: 3000"><small>Total de questões no desafio inteiro, do início ao fim.</small></label>`;
 }
+const textoDatas = (g) => `${dataBr(g.inicio)} a ${dataBr(g.fim)}`;
 
-async function telaDesafios() {
-  moldura('desafios', { titulo: 'Desafios', voltar: '#/mais', conteudo: carregando });
-  await atualizarGrupos();
-  const g = grupoAtual();
-  if (!g) { pintar(semGrupo); return; }
-  const lista = await api('GET', `/api/desafios?grupo=${g.id}`);
-  telaDesafios.lista = lista;
-  pintar(h`
-    ${trocaGrupo()}
-    ${lista.length ? h`<ul class="cartoes">
-      ${lista.map((d) => h`<li class="cartao cartao-${d.situacao}">
-        <div class="cartao-topo"><strong>${d.nome}</strong><span class="etiqueta">${SITUACAO_DESAFIO[d.situacao]}</span></div>
-        <p class="suave">${dataBr(d.inicio)} a ${dataBr(d.fim)}${d.meta ? ` · meta de ${fmtNum(d.meta)} questões` : ''}</p>
-        <div class="botoes">
-          <a class="botao secundario" href="#/ranking?periodo=desafio&desafio=${d.id}">Ver ranking</a>
-          ${ehDono(g) ? h`<button type="button" class="botao texto" data-acao="editar-desafio" data-id="${d.id}">Alterar</button>` : ''}
-        </div>
-      </li>`)}
-    </ul>` : h`<p class="vazio">Nenhum desafio neste grupo ainda.${ehDono(g) ? '' : ' Quem é dono do grupo pode criar.'}</p>`}
-    ${ehDono(g) ? h`
-      <h2 class="titulo-secao">Novo desafio</h2>
-      <form data-form="novo-desafio" class="formulario" novalidate>
-        ${formDesafio()}
-        <div class="botoes"><button type="submit" class="botao primario">Criar desafio</button></div>
-      </form>` : ''}`);
-}
-
-// ---------- Grupos ----------
 async function telaGrupos() {
-  moldura('grupos', { titulo: 'Meus grupos', voltar: '#/mais', conteudo: carregando });
+  moldura('grupos', { titulo: 'Meus desafios', voltar: '#/mais', conteudo: carregando });
   await atualizarGrupos();
-  const atual = grupoAtual();
   pintar(h`
     ${E.grupos.length ? h`<ul class="cartoes">
-      ${E.grupos.map((g) => h`<li class="cartao ${atual && g.id === atual.id ? 'cartao-andamento' : ''}">
-        <div class="cartao-topo"><strong>${g.nome}</strong><span class="etiqueta">${ehDono(g) ? 'Dono' : 'Membro'}</span></div>
-        <p class="suave">${plural(g.membros, 'pessoa', 'pessoas')} · código <span class="codigo-curto">${g.codigo}</span></p>
+      ${E.grupos.map((g) => h`<li class="cartao cartao-${g.situacao}">
+        <div class="cartao-topo"><strong>${g.nome}</strong><span class="etiqueta">${SITUACAO_DESAFIO[g.situacao]}</span></div>
+        <p class="suave">${textoDatas(g)}${g.meta ? ` · meta de ${fmtNum(g.meta)}` : ''} · ${plural(g.membros, 'pessoa', 'pessoas')} · código <span class="codigo-curto">${g.codigo}</span></p>
         <div class="botoes">
-          <a class="botao secundario" href="#/grupo/${g.id}">Abrir</a>
+          <button type="button" class="botao secundario" data-acao="escolher-grupo" data-id="${g.id}" data-ir="#/ranking?periodo=desafio">Ver ranking</button>
+          <a class="botao texto" href="#/grupo/${g.id}">Detalhes</a>
           <button type="button" class="botao texto" data-acao="convidar" data-codigo="${g.codigo}" data-nome="${g.nome}">Convidar</button>
         </div>
       </li>`)}
-    </ul>` : h`<p class="vazio">Você ainda não está em nenhum grupo.</p>`}
+    </ul>` : h`<p class="vazio">Você ainda não está em nenhum desafio.</p>`}
+    <h2 class="titulo-secao">Criar desafio</h2>
+    <form data-form="novo-grupo" class="formulario" novalidate>
+      ${formDesafio()}
+      <p class="nota">Você vira dono do desafio e recebe um código para convidar os amigos. As suas questões contam em todos os desafios de que você participa.</p>
+      <div class="botoes"><button type="submit" class="botao primario">Criar desafio</button></div>
+    </form>
     <h2 class="titulo-secao">Entrar com código</h2>
     <form data-form="entrar-grupo" class="formulario" novalidate>
       <label class="campo"><span>Código de convite</span><input name="codigo" required maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex.: K7M2QX" class="campo-codigo"></label>
-      <div class="botoes"><button type="submit" class="botao primario">Entrar no grupo</button></div>
-    </form>
-    <h2 class="titulo-secao">Criar grupo</h2>
-    <form data-form="novo-grupo" class="formulario" novalidate>
-      <label class="campo"><span>Nome do grupo</span><input name="nome" required maxlength="60" autocomplete="off" placeholder="Ex.: Amigas da faculdade"></label>
-      <label class="campo"><span>Meta mensal por pessoa</span><input name="meta" type="number" inputmode="numeric" min="1" value="1000"><small>Questões por mês. Dá para mudar depois; deixe em branco para não ter meta.</small></label>
-      <p class="nota">Você vira dono do grupo: pode criar desafios e recebe um código para convidar os amigos. As suas questões contam em todos os grupos de que você participa.</p>
-      <div class="botoes"><button type="submit" class="botao primario">Criar grupo</button></div>
+      <div class="botoes"><button type="submit" class="botao primario">Entrar no desafio</button></div>
     </form>`);
 }
 
 async function telaGrupo(par, id) {
-  moldura('grupo', { titulo: 'Grupo', voltar: '#/grupos', conteudo: carregando });
+  moldura('grupo', { titulo: 'Desafio', voltar: '#/grupos', conteudo: carregando });
   const g = await api('GET', `/api/grupos/${id}`);
   telaGrupo.dados = g;
   const dono = ehDono(g);
@@ -1029,18 +966,17 @@ async function telaGrupo(par, id) {
     <section class="convite">
       <p class="convite-rotulo">Código de convite</p>
       <p class="codigo">${g.codigo}</p>
-      <p class="convite-texto">Quem tiver o código cria a conta (ou entra na que já tem) e participa do grupo.</p>
+      <p class="convite-texto">Quem tiver o código cria a conta (ou entra na que já tem) e participa do desafio.</p>
       <div class="botoes"><button type="button" class="botao claro" data-acao="convidar" data-codigo="${g.codigo}" data-nome="${g.nome}">${ICO.compartilhar} Convidar amigos</button></div>
     </section>
-    <div class="botoes">
-      <button type="button" class="botao secundario" data-acao="escolher-grupo" data-id="${g.id}" data-ir="#/ranking">Ver ranking</button>
-      <button type="button" class="botao secundario" data-acao="escolher-grupo" data-id="${g.id}" data-ir="#/desafios">Desafios</button>
-    </div>
     <div class="meta-grupo">
       ${ICO.desafio}
-      <p><strong>${g.meta_mensal ? `Meta de ${fmtNum(g.meta_mensal)} questões por mês` : 'Sem meta mensal'}</strong>
-      <small>${g.meta_mensal ? 'Por pessoa, de 1º ao último dia do mês. Aparece na aba Mês do ranking.' : 'Quem é dono do grupo pode definir uma.'}</small></p>
-      ${dono ? h`<button type="button" class="botao texto" data-acao="abrir-meta">Mudar</button>` : ''}
+      <p><strong>${textoDatas(g)}</strong>
+      <small>${SITUACAO_DESAFIO[g.situacao]} · ${quandoDesafio(g)} · ${g.meta ? `meta de ${fmtNum(g.meta)} questões por pessoa` : 'sem meta'}</small></p>
+      ${dono ? h`<button type="button" class="botao texto" data-acao="editar-desafio">Alterar</button>` : ''}
+    </div>
+    <div class="botoes">
+      <button type="button" class="botao secundario" data-acao="escolher-grupo" data-id="${g.id}" data-ir="#/ranking?periodo=desafio">Ver ranking</button>
     </div>
     <h2 class="titulo-secao">Pessoas (${fmtNum(g.membros.length)})</h2>
     <ul class="membros">
@@ -1055,13 +991,13 @@ async function telaGrupo(par, id) {
       })}
     </ul>
     ${dono ? h`
-      <h2 class="titulo-secao">Ajustes do grupo</h2>
+      <h2 class="titulo-secao">Ajustes do desafio</h2>
       <div class="botoes">
-        <button type="button" class="botao secundario" data-acao="abrir-renomear">Mudar o nome</button>
+        <button type="button" class="botao secundario" data-acao="editar-desafio">Nome, datas e meta</button>
         <button type="button" class="botao secundario" data-acao="novo-codigo">Gerar código novo</button>
-        <button type="button" class="botao secundario perigo" data-acao="excluir-grupo">Excluir grupo</button>
+        <button type="button" class="botao secundario perigo" data-acao="excluir-grupo">Excluir desafio</button>
       </div>` : ''}
-    <div class="botoes"><button type="button" class="botao texto" data-acao="sair-grupo">Sair do grupo</button></div>`);
+    <div class="botoes"><button type="button" class="botao texto" data-acao="sair-grupo">Sair do desafio</button></div>`);
 }
 
 // Quem já tem conta e abre um link de convite.
@@ -1071,12 +1007,12 @@ async function telaConvite(par, id, codigo) {
   const ja = E.grupos.find((g) => g.codigo === c.codigo);
   pintar(h`
     <section class="convite">
-      <p class="convite-rotulo">Convite para o grupo</p>
+      <p class="convite-rotulo">Convite para o desafio</p>
       <p class="convite-nome">${c.nome}</p>
-      <p class="convite-texto">${plural(c.membros, 'pessoa participa', 'pessoas participam')}. As suas questões passam a contar também no ranking deste grupo.</p>
+      <p class="convite-texto">${dataBr(c.inicio)} a ${dataBr(c.fim)}${c.meta ? `, meta de ${fmtNum(c.meta)} questões` : ''}. ${plural(c.membros, 'pessoa participa', 'pessoas participam')}. As suas questões passam a contar também neste desafio.</p>
       <div class="botoes">${ja
         ? h`<button type="button" class="botao claro" data-acao="escolher-grupo" data-id="${ja.id}" data-ir="#/ranking">Você já está nele: ver ranking</button>`
-        : h`<button type="button" class="botao claro" data-acao="entrar-convite" data-codigo="${c.codigo}">Entrar no grupo</button>`}</div>
+        : h`<button type="button" class="botao claro" data-acao="entrar-convite" data-codigo="${c.codigo}">Entrar no desafio</button>`}</div>
     </section>`);
 }
 
@@ -1098,7 +1034,7 @@ async function telaUsuarios() {
       </li>`)}
     </ul>
     <h2 class="titulo-secao">Criar conta para alguém</h2>
-    <p class="nota">Não é obrigatório: com o código de convite de um grupo, os amigos criam a própria conta.</p>
+    <p class="nota">Não é obrigatório: com o código de convite de um desafio, os amigos criam a própria conta.</p>
     <form data-form="novo-usuario" class="formulario" novalidate>
       <label class="campo"><span>Nome</span><input name="nome" required maxlength="80" autocomplete="off"></label>
       <label class="campo"><span>Nome de usuário</span><input name="usuario" required maxlength="30" autocapitalize="none" spellcheck="false" autocomplete="off"><small>Sem espaços nem acentos. É o que a pessoa digita para entrar.</small></label>
@@ -1106,10 +1042,10 @@ async function telaUsuarios() {
         <option value="participante">Participante: registra questões e vê o ranking</option>
         <option value="admin">Administrador: também cuida das contas e senhas</option>
       </select></label>
-      <label class="campo"><span>Já entra em algum grupo?</span><select name="grupo">
-        <option value="" selected>Nenhum (entra depois com o código do grupo)</option>
+      <label class="campo"><span>Já entra em algum desafio?</span><select name="grupo">
+        <option value="" selected>Nenhum (entra depois com o código do desafio)</option>
         ${E.grupos.map((g) => h`<option value="${g.id}">${g.nome}</option>`)}
-      </select><small>Escolha um grupo só se a pessoa deve entrar nele agora.</small></label>
+      </select><small>Escolha um desafio só se a pessoa deve entrar nele agora.</small></label>
       ${campoSenha('senha', 'Senha provisória', 'new-password', `No mínimo ${E.senhaMin} caracteres. A pessoa é obrigada a trocar no primeiro acesso.`)}
       <div class="botoes"><button type="submit" class="botao primario">Cadastrar</button></div>
     </form>`);
@@ -1119,7 +1055,7 @@ async function telaUsuarios() {
 const ROTAS = {
   ranking: telaRanking, mural: telaMural, registrar: telaFormRegistro, editar: telaFormRegistro, registro: telaRegistro,
   eu: telaPessoa, pessoa: telaPessoa, mais: telaMais, senha: telaSenha, instalar: telaInstalar,
-  desafios: telaDesafios, usuarios: telaUsuarios, perfil: telaPerfil, grupos: telaGrupos, grupo: telaGrupo, convite: telaConvite,
+  desafios: telaGrupos, usuarios: telaUsuarios, perfil: telaPerfil, grupos: telaGrupos, grupo: telaGrupo, convite: telaConvite,
 };
 
 let rotaAtual = '';
@@ -1144,7 +1080,6 @@ async function iniciarSessao() {
     throw e;
   }
   Object.assign(E, d);
-  if (E.eu && !E.eu.trocar_senha) E.desafios = await api('GET', '/api/desafios').catch(() => []);
   await navegar();
 }
 
@@ -1166,7 +1101,7 @@ const FORMS = {
     if (r.grupo) escolherGrupo(r.grupo.id);
     location.hash = r.grupo ? `#/grupo/${r.grupo.id}` : '#/grupos';
     await iniciarSessao();
-    aviso('Pronto! Agora convide os amigos com o código do grupo.');
+    aviso('Pronto! Agora convide os amigos com o código do desafio.');
   },
   async cadastro(form) {
     senhasIguais(form, 'senha', 'senha2');
@@ -1174,29 +1109,24 @@ const FORMS = {
     if (r.grupo) escolherGrupo(r.grupo);
     location.hash = r.grupo ? '#/ranking' : '#/grupos';
     await iniciarSessao();
-    aviso(r.grupo ? 'Conta criada. Bons estudos!' : 'Conta criada! Agora crie um grupo ou entre com o código de um amigo.');
+    aviso(r.grupo ? 'Conta criada. Bons estudos!' : 'Conta criada! Agora crie um desafio ou entre com o código de um amigo.');
+  },
+  async 'editar-desafio'(form) {
+    await api('PUT', `/api/grupos/${form.dataset.id}`, lerDesafio(form));
+    form.closest('dialog').close();
+    aviso('Desafio alterado.');
+    await atualizarGrupos();
+    await recarregar();
   },
   async 'entrar-grupo'(form) {
     await entrarNoGrupo(form.codigo.value);
   },
   async 'novo-grupo'(form) {
-    const g = await api('POST', '/api/grupos', { nome: form.nome.value, meta_mensal: form.meta.value === '' ? null : form.meta.value });
+    const g = await api('POST', '/api/grupos', lerDesafio(form));
     escolherGrupo(g.id);
     await atualizarGrupos();
-    aviso('Grupo criado! Agora convide os amigos com o código.');
+    aviso('Desafio criado! Agora convide os amigos com o código.');
     ir(`#/grupo/${g.id}`);
-  },
-  async 'meta-grupo'(form) {
-    await api('PUT', `/api/grupos/${form.dataset.id}`, { meta_mensal: form.meta.value === '' ? null : form.meta.value });
-    form.closest('dialog').close();
-    aviso(form.meta.value ? 'Meta salva.' : 'Meta tirada.');
-    await recarregar();
-  },
-  async 'renomear-grupo'(form) {
-    await api('PUT', `/api/grupos/${form.dataset.id}`, { nome: form.nome.value });
-    form.closest('dialog').close();
-    aviso('Nome alterado.');
-    await recarregar();
   },
   async senha(form) {
     senhasIguais(form, 'nova', 'nova2');
@@ -1252,31 +1182,20 @@ const FORMS = {
     aviso('Senha provisória definida. Passe para a pessoa.');
     await recarregar();
   },
-  async 'novo-desafio'(form) {
-    await api('POST', '/api/desafios', { ...lerDesafio(form), grupo_id: grupoAtual().id });
-    aviso('Desafio criado.');
-    await recarregar();
-  },
-  async 'editar-desafio'(form) {
-    await api('PUT', `/api/desafios/${form.dataset.id}`, lerDesafio(form));
-    form.closest('dialog').close();
-    aviso('Desafio alterado.');
-    await recarregar();
-  },
 };
 
 async function entrarNoGrupo(codigo) {
   const r = await api('POST', '/api/grupos/entrar', { codigo });
   escolherGrupo(r.id);
   await atualizarGrupos();
-  aviso(r.ja ? `Você já estava no grupo "${r.nome}".` : `Você entrou no grupo "${r.nome}".`);
+  aviso(r.ja ? `Você já estava no desafio "${r.nome}".` : `Você entrou no desafio "${r.nome}".`);
   ir('#/ranking');
 }
 
 // Manda o convite pelo jeito do celular (WhatsApp etc.); no computador, copia o texto.
 async function convidar(codigo, nome) {
   const link = linkConvite(codigo);
-  const texto = `Entra no meu grupo "${nome}" no Study Rats pra gente comparar as questões! Código: ${codigo}`;
+  const texto = `Entra no meu desafio "${nome}" no Study Rats pra gente comparar as questões! Código: ${codigo}`;
   if (navigator.share) {
     try { await navigator.share({ title: 'Study Rats', text: texto, url: link }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
@@ -1333,28 +1252,11 @@ const ACOES = {
   },
   async convidar(el) { await convidar(el.dataset.codigo, el.dataset.nome); },
   async 'entrar-convite'(el) { await entrarNoGrupo(el.dataset.codigo); },
-  'abrir-renomear'() {
-    const g = telaGrupo.dados;
-    abrirJanela(h`<h2>Nome do grupo</h2>
-      <form data-form="renomear-grupo" data-id="${g.id}" novalidate>
-        <label class="campo"><span>Nome</span><input name="nome" required maxlength="60" value="${g.nome}" autocomplete="off"></label>
-        <div class="botoes botoes-coluna"><button type="submit" class="botao primario">Salvar</button><button type="button" class="botao texto" data-acao="fechar-janela">Cancelar</button></div>
-      </form>`);
-  },
-  'abrir-meta'() {
-    const g = telaGrupo.dados;
-    abrirJanela(h`<h2>Meta mensal</h2>
-      <p>Quantas questões cada pessoa deve fazer por mês. Conta de 1º ao último dia do mês.</p>
-      <form data-form="meta-grupo" data-id="${g.id}" novalidate>
-        <label class="campo"><span>Questões por mês</span><input name="meta" type="number" inputmode="numeric" min="1" value="${g.meta_mensal || ''}" placeholder="Sem meta"></label>
-        <div class="botoes botoes-coluna"><button type="submit" class="botao primario">Salvar</button><button type="button" class="botao texto" data-acao="fechar-janela">Cancelar</button></div>
-      </form>`);
-  },
   async 'novo-codigo'() {
     const g = telaGrupo.dados;
     const ok = await perguntar({
       titulo: 'Gerar um código novo?',
-      texto: `O código ${g.codigo} para de funcionar. Quem já está no grupo continua nele.`,
+      texto: `O código ${g.codigo} para de funcionar. Quem já está no desafio continua nele.`,
       botoes: [{ rotulo: 'Gerar código novo', valor: 'sim', estilo: 'primario' }],
     });
     if (!ok) return;
@@ -1365,29 +1267,29 @@ const ACOES = {
   async 'excluir-grupo'() {
     const g = telaGrupo.dados;
     const ok = await perguntar({
-      titulo: `Excluir o grupo "${g.nome}"?`,
-      texto: 'O grupo e os desafios dele deixam de existir para todo mundo. As questões registradas continuam valendo nos outros grupos. Não dá para desfazer.',
-      botoes: [{ rotulo: 'Excluir grupo', valor: 'sim', estilo: 'primario perigo-cheio' }],
+      titulo: `Excluir o desafio "${g.nome}"?`,
+      texto: 'O desafio e o ranking dele deixam de existir para todo mundo. As questões registradas continuam valendo nos outros desafios. Não dá para desfazer.',
+      botoes: [{ rotulo: 'Excluir desafio', valor: 'sim', estilo: 'primario perigo-cheio' }],
     });
     if (!ok) return;
     await api('DELETE', `/api/grupos/${g.id}`);
     await atualizarGrupos();
-    aviso('Grupo excluído.');
+    aviso('Desafio excluído.');
     ir('#/grupos');
   },
   async 'sair-grupo'() {
     const g = telaGrupo.dados;
     const sozinho = g.membros.length <= 1;
     const ok = await perguntar({
-      titulo: `Sair do grupo "${g.nome}"?`,
-      texto: sozinho ? 'Você é a única pessoa do grupo: ao sair, ele é excluído.'
-        : 'Você sai do ranking deste grupo. Para voltar, vai precisar do código de convite.',
-      botoes: [{ rotulo: 'Sair do grupo', valor: 'sim', estilo: 'primario perigo-cheio' }],
+      titulo: `Sair do desafio "${g.nome}"?`,
+      texto: sozinho ? 'Você é a única pessoa do desafio: ao sair, ele é excluído.'
+        : 'Você sai do ranking deste desafio. Para voltar, vai precisar do código de convite.',
+      botoes: [{ rotulo: 'Sair do desafio', valor: 'sim', estilo: 'primario perigo-cheio' }],
     });
     if (!ok) return;
     await api('DELETE', `/api/grupos/${g.id}/membros/${E.eu.id}`);
     await atualizarGrupos();
-    aviso('Você saiu do grupo.');
+    aviso('Você saiu do desafio.');
     ir('#/grupos');
   },
   async 'opcoes-membro'(el) {
@@ -1396,8 +1298,8 @@ const ACOES = {
     const escolha = await perguntar({
       titulo: m.nome,
       botoes: [
-        { rotulo: m.papel === 'dono' ? 'Deixar de ser dono' : 'Tornar dono do grupo', valor: 'papel' },
-        { rotulo: 'Tirar do grupo', valor: 'tirar', estilo: 'secundario perigo' },
+        { rotulo: m.papel === 'dono' ? 'Deixar de ser dono' : 'Tornar dono do desafio', valor: 'papel' },
+        { rotulo: 'Tirar do desafio', valor: 'tirar', estilo: 'secundario perigo' },
       ],
     });
     if (escolha === 'papel') {
@@ -1405,7 +1307,7 @@ const ACOES = {
       aviso('Alterado.');
     } else if (escolha === 'tirar') {
       await api('DELETE', `/api/grupos/${g.id}/membros/${m.id}`);
-      aviso(`${primeiroNome(m.nome)} saiu do grupo.`);
+      aviso(`${primeiroNome(m.nome)} saiu do desafio.`);
     } else return;
     await recarregar();
   },
@@ -1433,29 +1335,16 @@ const ACOES = {
     aviso('Registro excluído.');
     ir('#/mural');
   },
-  'editar-desafio'(el) {
-    const d = telaDesafios.lista.find((x) => x.id === Number(el.dataset.id));
+  'editar-desafio'() {
+    const g = telaGrupo.dados;
     abrirJanela(h`<h2>Alterar desafio</h2>
-      <form data-form="editar-desafio" data-id="${d.id}" novalidate>
-        ${formDesafio(d)}
+      <form data-form="editar-desafio" data-id="${g.id}" novalidate>
+        ${formDesafio(g)}
         <div class="botoes botoes-coluna">
           <button type="submit" class="botao primario">Salvar</button>
-          <button type="button" class="botao secundario perigo" data-acao="excluir-desafio" data-id="${d.id}">Excluir desafio</button>
           <button type="button" class="botao texto" data-acao="fechar-janela">Cancelar</button>
         </div>
       </form>`);
-  },
-  async 'excluir-desafio'(el) {
-    el.closest('dialog').close();
-    const ok = await perguntar({
-      titulo: 'Excluir o desafio?',
-      texto: 'Os registros de questões continuam; só o desafio (e o ranking dele) deixa de existir.',
-      botoes: [{ rotulo: 'Excluir', valor: 'sim', estilo: 'primario perigo-cheio' }],
-    });
-    if (!ok) return;
-    await api('DELETE', `/api/desafios/${el.dataset.id}`);
-    aviso('Desafio excluído.');
-    await recarregar();
   },
   'editar-usuario'(el) {
     const u = telaUsuarios.lista.find((x) => x.id === Number(el.dataset.id));
@@ -1506,7 +1395,6 @@ const MUDANCAS = {
     } finally { el.value = ''; }
     telaPerfil();
   },
-  'escolher-desafio'(el) { location.hash = `#/ranking?periodo=desafio&desafio=${el.value}`; },
   async 'previa-foto'(el) {
     const arquivo = el.files[0];
     const previa = el.closest('.foto-escolha').querySelector('.foto-previa');

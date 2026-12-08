@@ -128,6 +128,44 @@ const MIGRACOES = [
   `
   alter table registros add column foto2 bytea, add column foto2_mime text;
   `,
+  // Grupo e desafio viram uma coisa só: o desafio (com nome, código, início, fim e meta total).
+  // A tabela grupos passa a guardar as datas e a meta. Cada grupo (com o nome dele) fica com as datas do desafio atual (ou do
+  // próximo, ou o último); os outros desafios do grupo viram desafios próprios, com as mesmas pessoas.
+  // Grupo sem desafio ganha 30 dias a partir de quando foi criado. A meta mensal deixa de ser usada.
+  `
+  alter table grupos add column inicio date, add column fim date, add column meta int check (meta is null or meta > 0);
+  do $$
+  declare
+    d record; novo int; c text; hoje date := (now() at time zone 'America/Fortaleza')::date;
+  begin
+    for d in
+      select x.*, row_number() over (partition by x.grupo_id order by
+               (case when hoje between x.inicio and x.fim then 0 when hoje < x.inicio then 1 else 2 end),
+               (case when hoje <= x.fim then x.fim end), x.fim desc, x.id desc) as ordem
+        from desafios x
+    loop
+      if d.ordem = 1 then
+        update grupos set inicio = d.inicio, fim = d.fim, meta = d.meta where id = d.grupo_id;
+      else
+        loop
+          c := '';
+          for i in 1..6 loop
+            c := c || substr('ABCDEFGHJKMNPQRSTUVWXYZ23456789', 1 + floor(random() * 31)::int, 1);
+          end loop;
+          exit when not exists(select 1 from grupos where codigo = c);
+        end loop;
+        insert into grupos (nome, codigo, criado_por, inicio, fim, meta)
+          values (d.nome, c, d.criado_por, d.inicio, d.fim, d.meta) returning id into novo;
+        insert into membros (grupo_id, usuario_id, papel, entrou_em)
+          select novo, usuario_id, papel, entrou_em from membros where grupo_id = d.grupo_id;
+      end if;
+    end loop;
+  end $$;
+  update grupos set inicio = (criado_em at time zone 'America/Fortaleza')::date where inicio is null;
+  update grupos set fim = inicio + 29 where fim is null;
+  alter table grupos alter column inicio set not null, alter column fim set not null,
+    add constraint grupos_datas check (fim >= inicio);
+  `,
 ];
 
 async function migrar(pool) {
