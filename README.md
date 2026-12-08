@@ -77,3 +77,14 @@ O banco indicado em `DATABASE_URL_TESTE` é apagado e recriado a cada execução
 
 Todos os dados, inclusive as fotos, estão no Postgres. Para copiar:
 `pg_dump "$DATABASE_URL" > study-rats.sql`. Na Railway, vale ligar os backups do banco.
+
+## E-mail e "esqueci minha senha"
+
+- No cadastro, o e-mail é obrigatório e o WhatsApp é opcional. Quem já tinha conta vê um aviso para cadastrar
+  o e-mail (Configurações → E-mail e WhatsApp). Dá para entrar com o usuário ou com o e-mail.
+- "Esqueci minha senha" manda um link que vale por 1 hora e só pode ser usado uma vez (até 3 pedidos por hora).
+- O envio é pela API da Brevo (o Railway bloqueia SMTP nos planos Free e Hobby). Variáveis no Railway:
+  - `BREVO_API_KEY`: a chave de API da Brevo;
+  - `EMAIL_REMETENTE`: o e-mail remetente verificado na Brevo.
+  Sem elas, o app funciona e a tela de "esqueci minha senha" avisa para pedir uma senha provisória à administradora.
+- O link usa o domínio público do Railway (`RAILWAY_PUBLIC_DOMAIN`, automático) ou `APP_URL`, se definido.

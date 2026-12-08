@@ -99,7 +99,7 @@ async function usuarioDaSessao(db, req, res) {
   if (!token || token.length > 100) return null;
   const th = hashToken(token);
   const { rows } = await db.query(
-    `select u.id, u.usuario, u.nome, u.perfil, u.trocar_senha, s.expira_em,
+    `select u.id, u.usuario, u.nome, u.perfil, u.trocar_senha, u.email, u.whatsapp, s.expira_em,
             (extract(epoch from u.foto_em) * 1000)::bigint as foto_v
        from sessoes s join usuarios u on u.id = s.usuario_id
       where s.token_hash = $1 and s.expira_em > now() and u.ativo`,
@@ -143,5 +143,5 @@ function criarLimitador({ max, janelaMs }) {
 module.exports = {
   SENHA_MIN, MAX_FALHAS, BLOQUEIO_MIN,
   gerarHash, conferirSenha, gastarTempo, validarSenha, normalizarUsuario, validarUsuario,
-  criarSessao, usuarioDaSessao, encerrarSessao, apagarCookie, criarLimitador,
+  hashToken, criarSessao, usuarioDaSessao, encerrarSessao, apagarCookie, criarLimitador,
 };

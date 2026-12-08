@@ -166,6 +166,19 @@ const MIGRACOES = [
   alter table grupos alter column inicio set not null, alter column fim set not null,
     add constraint grupos_datas check (fim >= inicio);
   `,
+  // 7: e-mail (para entrar e recuperar a senha) e WhatsApp; pedidos de "esqueci minha senha".
+  `
+  alter table usuarios add column email text, add column whatsapp text;
+  create unique index usuarios_email on usuarios (lower(email));
+  create table redefinicoes (
+    token_hash text primary key,
+    usuario_id int not null references usuarios(id) on delete cascade,
+    criado_em timestamptz not null default now(),
+    expira_em timestamptz not null,
+    usado_em timestamptz
+  );
+  create index redefinicoes_usuario on redefinicoes (usuario_id, criado_em);
+  `,
 ];
 
 async function migrar(pool) {

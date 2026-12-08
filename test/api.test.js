@@ -15,6 +15,8 @@ const { criarApp, sequencia, normalizarCodigo } = require('../src/app');
 const { hoje, somarDias } = require('../src/datas');
 
 let pool, servidor, base;
+const emails = []; // e-mails "enviados" (o correio de teste só guarda)
+const correio = { configurado: true, enviar: async (m) => { emails.push(m); } };
 
 // Um "navegador" simples que guarda o cookie de sessão.
 function cliente() {
@@ -74,7 +76,7 @@ test.before(async () => {
   pool = criarPool();
   await migrar(pool);
   await migrar(pool); // rodar duas vezes não pode quebrar
-  servidor = criarApp(pool).listen(0);
+  servidor = criarApp(pool, { correio }).listen(0);
   base = `http://127.0.0.1:${servidor.address().port}`;
 });
 
@@ -99,14 +101,14 @@ test('código de convite aceita minúsculas, espaços e hífen', () => {
 });
 
 test('antes do primeiro acesso ninguém se cadastra sozinho', async () => {
-  const r = await cliente().post('/api/cadastro', { nome: 'Apressado', usuario: 'apressado', senha: 'senha-forte-9' });
+  const r = await cliente().post('/api/cadastro', { email: 'apressado@exemplo.com', nome: 'Apressado', usuario: 'apressado', senha: 'senha-forte-9' });
   assert.equal(r.status, 409);
 });
 
 test('primeiro acesso cria a administradora (e o primeiro grupo) uma vez só', async () => {
   let r = await leticia.get('/api/eu');
   assert.equal(r.dados.configurado, false);
-  r = await leticia.post('/api/primeiro-acesso', { usuario: 'leticia', nome: 'Letícia', senha: 'senha-forte-1', grupo: 'Cursinho' });
+  r = await leticia.post('/api/primeiro-acesso', { email: 'leticia@exemplo.com', usuario: 'leticia', nome: 'Letícia', senha: 'senha-forte-1', grupo: 'Cursinho' });
   assert.equal(r.status, 200);
   G = r.dados.grupo.id;
   CODIGO = r.dados.grupo.codigo;
@@ -116,7 +118,7 @@ test('primeiro acesso cria a administradora (e o primeiro grupo) uma vez só', a
   // O primeiro desafio começa hoje e dura 30 dias, sem meta.
   assert.deepEqual(r.dados.grupos.map((g) => `${g.nome}:${g.papel}:${g.membros}:${g.inicio}:${g.fim}:${g.meta}:${g.situacao}`),
     [`Cursinho:dono:1:${HOJE}:${somarDias(HOJE, 29)}:null:andamento`]);
-  r = await cliente().post('/api/primeiro-acesso', { usuario: 'outra', nome: 'Outra', senha: 'senha-forte-1' });
+  r = await cliente().post('/api/primeiro-acesso', { email: 'outra@exemplo.com', usuario: 'outra', nome: 'Outra', senha: 'senha-forte-1' });
   assert.equal(r.status, 409);
 });
 
@@ -305,11 +307,11 @@ test('grupos: convite, cadastro, vários grupos e privacidade', async () => {
   assert.equal(r.dados.nome, 'Cursinho');
   assert.equal(r.dados.membros, 3);
 
-  r = await carla.post('/api/cadastro', { codigo: 'ZZZZZZ', nome: 'Carla', usuario: 'carla', senha: 'senha-da-carla' });
+  r = await carla.post('/api/cadastro', { email: 'carla@exemplo.com', codigo: 'ZZZZZZ', nome: 'Carla', usuario: 'carla', senha: 'senha-da-carla' });
   assert.equal(r.status, 400);
-  r = await carla.post('/api/cadastro', { codigo: `${CODIGO.slice(0, 3)}-${CODIGO.slice(3)}`, nome: 'Carla', usuario: 'ana', senha: 'senha-da-carla' });
+  r = await carla.post('/api/cadastro', { email: 'carla@exemplo.com', codigo: `${CODIGO.slice(0, 3)}-${CODIGO.slice(3)}`, nome: 'Carla', usuario: 'ana', senha: 'senha-da-carla' });
   assert.equal(r.status, 409); // usuário já existe
-  r = await carla.post('/api/cadastro', { codigo: CODIGO, nome: 'Carla', usuario: 'carla', senha: 'senha-da-carla' });
+  r = await carla.post('/api/cadastro', { email: 'carla@exemplo.com', codigo: CODIGO, nome: 'Carla', usuario: 'carla', senha: 'senha-da-carla' });
   assert.equal(r.status, 200);
   assert.equal(r.dados.grupo, G);
   r = await carla.get('/api/eu');
@@ -323,7 +325,7 @@ test('grupos: convite, cadastro, vários grupos e privacidade', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.dados.meta, 600);
   const G2 = r.dados.id;
-  r = await dani.post('/api/cadastro', { codigo: r.dados.codigo, nome: 'Dani', usuario: 'dani', senha: 'senha-da-dani' });
+  r = await dani.post('/api/cadastro', { email: 'dani@exemplo.com', codigo: r.dados.codigo, nome: 'Dani', usuario: 'dani', senha: 'senha-da-dani' });
   assert.equal(r.status, 200);
   r = await carla.get('/api/grupos');
   // Os que acabam antes vêm primeiro.
@@ -403,7 +405,7 @@ test('grupos: convite, cadastro, vários grupos e privacidade', async () => {
 
   // Cadastro aberto, sem código: a conta nasce sem grupo e não vê nada de ninguém.
   const eva = cliente();
-  r = await eva.post('/api/cadastro', { codigo: '', nome: 'Eva', usuario: 'eva', senha: 'senha-da-eva-1' });
+  r = await eva.post('/api/cadastro', { email: 'eva@exemplo.com', codigo: '', nome: 'Eva', usuario: 'eva', senha: 'senha-da-eva-1' });
   assert.equal(r.status, 200);
   assert.equal(r.dados.grupo, null);
   r = await eva.get('/api/eu');
@@ -446,7 +448,7 @@ test('foto de perfil: trocar, aparecer para o grupo e tirar', async () => {
   assert.ok(r.dados.registros.filter((x) => x.nome === 'Ana').every((x) => x.foto_v === v));
 
   const estranho = cliente(); // conta sem grupo nenhum
-  await estranho.post('/api/cadastro', { nome: 'Fulano', usuario: 'fulano', senha: 'senha-do-fulano' });
+  await estranho.post('/api/cadastro', { email: 'fulano@exemplo.com', nome: 'Fulano', usuario: 'fulano', senha: 'senha-do-fulano' });
   r = await estranho.get(`/api/usuarios/${idAna}/foto`);
   assert.equal(r.status, 404);
 
@@ -572,4 +574,76 @@ test('o app e o healthcheck respondem', async () => {
   r = await fetch(`${base}/ranking`);
   assert.equal(r.status, 200);
   assert.match(await r.text(), /Study Rats/);
+});
+
+test('e-mail: cadastro, entrar com e-mail e esqueci minha senha', async () => {
+  const espera = () => new Promise((ok) => setTimeout(ok, 50));
+  const tokenDo = (m) => m.texto.match(/nova-senha\?t=([A-Za-z0-9_-]+)/)[1];
+  // Cadastro exige e-mail válido e único.
+  const gil = cliente();
+  let r = await gil.post('/api/cadastro', { nome: 'Gil', usuario: 'gil', senha: 'senha-do-gil-1' });
+  assert.equal(r.status, 400);
+  r = await gil.post('/api/cadastro', { nome: 'Gil', usuario: 'gil', email: 'gil@', senha: 'senha-do-gil-1' });
+  assert.equal(r.status, 400);
+  r = await gil.post('/api/cadastro', { nome: 'Gil', usuario: 'gil', email: 'LETICIA@exemplo.com', senha: 'senha-do-gil-1' });
+  assert.equal(r.status, 409);
+  r = await gil.post('/api/cadastro', { nome: 'Gil Souza', usuario: 'gil', email: ' Gil.Souza@Exemplo.com ', whatsapp: '(83) 99999-1234', senha: 'senha-do-gil-1' });
+  assert.equal(r.status, 200);
+  r = await gil.get('/api/eu');
+  assert.equal(r.dados.eu.email, 'gil.souza@exemplo.com');
+  assert.equal(r.dados.eu.whatsapp, '83999991234');
+  assert.equal(r.dados.recuperacao, true);
+
+  // Entra com o e-mail (qualquer caixa) ou com o usuário.
+  assert.equal((await cliente().entrar('GIL.SOUZA@exemplo.com', 'senha-do-gil-1')).status, 200);
+  assert.equal((await cliente().entrar('gil', 'senha-do-gil-1')).status, 200);
+  assert.equal((await cliente().entrar('gil.souza@exemplo.com', 'errada-errada')).status, 401);
+
+  // Contato: muda e-mail e WhatsApp; não deixa repetir o de outra pessoa nem ficar sem.
+  assert.equal((await gil.put('/api/eu/contato', { email: 'leticia@exemplo.com' })).status, 409);
+  assert.equal((await gil.put('/api/eu/contato', { email: '' })).status, 400);
+  assert.equal((await gil.put('/api/eu/contato', { email: 'gil@exemplo.com', whatsapp: '123' })).status, 400);
+  r = await gil.put('/api/eu/contato', { email: 'gil@exemplo.com', whatsapp: '' });
+  assert.equal(r.status, 200);
+  assert.equal(r.dados.whatsapp, null);
+
+  // Esqueci: resposta igual para conta que existe e que não existe; só a que existe recebe e-mail.
+  emails.length = 0;
+  const anonimo = cliente();
+  const nada = await anonimo.post('/api/senha/esqueci', { login: 'ninguem@exemplo.com' });
+  assert.equal(nada.status, 200);
+  r = await anonimo.post('/api/senha/esqueci', { login: 'gil@exemplo.com' });
+  assert.deepEqual(r.dados, nada.dados);
+  await espera();
+  assert.equal(emails.length, 1);
+  assert.equal(emails[0].para, 'gil@exemplo.com');
+  const token = tokenDo(emails[0]);
+
+  // Link inválido, depois o certo.
+  assert.equal((await anonimo.post('/api/senha/conferir', { token: 'xyz' })).status, 400);
+  r = await anonimo.post('/api/senha/conferir', { token });
+  assert.equal(r.dados.usuario, 'gil');
+  assert.equal((await anonimo.post('/api/senha/redefinir', { token, senha: 'curta' })).status, 400);
+  r = await anonimo.post('/api/senha/redefinir', { token, senha: 'senha-nova-do-gil' });
+  assert.equal(r.status, 200);
+  assert.equal((await anonimo.get('/api/eu')).dados.eu.usuario, 'gil'); // já entrou
+  assert.equal((await gil.get('/api/eu')).dados.eu, null); // os outros aparelhos saíram
+  assert.equal((await cliente().entrar('gil', 'senha-do-gil-1')).status, 401);
+  assert.equal((await cliente().entrar('gil', 'senha-nova-do-gil')).status, 200);
+  // O link só vale uma vez.
+  assert.equal((await cliente().post('/api/senha/redefinir', { token, senha: 'outra-senha-gil' })).status, 400);
+
+  // Link vencido não vale.
+  emails.length = 0;
+  await cliente().post('/api/senha/esqueci', { login: 'gil' });
+  await espera();
+  const t2 = tokenDo(emails[0]);
+  await pool.query(`update redefinicoes set expira_em = now() - interval '1 minute' where usado_em is null`);
+  assert.equal((await cliente().post('/api/senha/redefinir', { token: t2, senha: 'outra-senha-gil' })).status, 400);
+
+  // No máximo 3 pedidos por hora por pessoa (já foram 2 nesta hora).
+  emails.length = 0;
+  for (let i = 0; i < 3; i++) await cliente().post('/api/senha/esqueci', { login: 'gil' });
+  await espera();
+  assert.equal(emails.length, 1);
 });

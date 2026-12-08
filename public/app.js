@@ -73,6 +73,7 @@ const ICO = {
   mais: svg('<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'),
   voltar: svg('<path d="M15 5l-7 7 7 7"/>'),
   seta: svg('<path d="M9 5l7 7-7 7"/>'),
+  email: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'),
   coracao: svg('<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/>'),
   fogo: svg('<path d="M12 22c4.4 0 7-3 7-7 0-4.5-3.5-7-4-11-2.5 2-4 4.5-4 7-1-1-1.5-2-1.5-3.5C7 9.5 5 12 5 15c0 4 2.6 7 7 7z"/>'),
   desafio: svg('<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>'),
@@ -205,7 +206,7 @@ const NAV = [
   { rota: 'eu', rotulo: 'Eu', rotuloLongo: 'Meu desempenho', ico: ICO.eu },
   { rota: 'mais', rotulo: 'Mais', ico: ICO.mais, soCelular: true }, // no computador, o menu abre pelo nome lá embaixo
 ];
-const GRUPO_DA_ROTA = { perfil: 'mais', registro: 'mural', editar: 'mural', usuarios: 'mais', desafios: 'mais', senha: 'mais', instalar: 'mais', grupos: 'mais', grupo: 'mais', convite: 'mais' };
+const GRUPO_DA_ROTA = { perfil: 'mais', registro: 'mural', editar: 'mural', usuarios: 'mais', desafios: 'mais', senha: 'mais', contato: 'mais', instalar: 'mais', grupos: 'mais', grupo: 'mais', convite: 'mais' };
 
 function moldura(rota, { titulo, voltar, conteudo }) {
   const ativa = GRUPO_DA_ROTA[rota] || rota;
@@ -225,6 +226,7 @@ function moldura(rota, { titulo, voltar, conteudo }) {
         ${voltar ? h`<a class="voltar" href="${voltar}" aria-label="Voltar">${ICO.voltar}</a>` : ''}
         <h1>${tituloDoisTons(titulo)}</h1>
       </header>
+      ${!E.eu.email && rota !== 'contato' ? h`<a class="faixa-email" href="#/contato">${ICO.email}<span><strong>Cadastre seu e-mail</strong><small>Assim você consegue recuperar a senha se esquecer.</small></span>${ICO.seta}</a>` : ''}
       <div id="tela">${conteudo}</div>
     </main>`);
   document.title = `${titulo} | Study Rats`;
@@ -293,6 +295,7 @@ function telaEntrar() {
   if (convite) { telaCadastro(convite); return; }
   const [caminho, consulta] = location.hash.replace(/^#\/?/, '').split('?');
   if (caminho === 'criar-conta') { telaCadastro(null); return; }
+  if (caminho === 'esqueci') { telaEsqueci(); return; }
   if (caminho === 'entrar') { telaLogin(new URLSearchParams(consulta || '').get('convite')); return; }
   telaInicio();
 }
@@ -305,6 +308,7 @@ function telaPrimeiroAcesso() {
     <form data-form="primeiro-acesso" novalidate>
       <label class="campo"><span>Seu nome</span><input name="nome" required maxlength="80" autocomplete="name"></label>
       <label class="campo"><span>Nome de usuário</span><input name="usuario" required maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false"><small>Sem espaços nem acentos. Exemplo: leticia</small></label>
+      ${camposContato()}
       ${campoSenha('senha', 'Senha', 'new-password', `No mínimo ${E.senhaMin} caracteres.`)}
       ${campoSenha('senha2', 'Repita a senha', 'new-password')}
       <label class="campo"><span>Nome do desafio</span><input name="grupo" required maxlength="60" autocomplete="off" placeholder="Ex.: Reta final da prova"><small>Começa hoje e dura 30 dias. Dá para mudar as datas e pôr uma meta depois.</small></label>
@@ -344,7 +348,7 @@ function telaInicio() {
     </figure>
     <h2 class="inicio-h2">Como <span class="tom">funciona</span></h2>
     <ol class="inicio-passos">
-      ${passo(1, 'Crie a sua conta', 'Só nome, usuário e senha. Leva um minuto.')}
+      ${passo(1, 'Crie a sua conta', 'Nome, usuário, e-mail e senha. Leva um minuto.')}
       ${passo(2, 'Crie um desafio', 'Escolha o início, o fim e a meta, e mande o código para os amigos. Ou entre no desafio de alguém.')}
       ${passo(3, 'Registre e compare', 'A cada bloco de questões, tire uma foto e registre. O ranking atualiza na hora.')}
     </ol>
@@ -371,14 +375,69 @@ function telaLogin(convite) {
     <h1>Entrar</h1>
     ${convite ? h`<p>Entre na sua conta para aceitar o convite.</p>` : ''}
     <form data-form="entrar" ${convite ? cru(`data-convite="${esc(convite)}"`) : ''} novalidate>
-      <label class="campo"><span>Usuário</span><input name="usuario" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      <label class="campo"><span>Usuário ou e-mail</span><input name="usuario" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
       ${campoSenha('senha', 'Senha', 'current-password')}
+      <p class="esqueci"><a href="#/esqueci">Esqueci minha senha</a></p>
       <button type="submit" class="botao primario largo">Entrar</button>
     </form>
     <div class="botoes botoes-coluna">
       <a class="botao secundario" href="${convite ? `#/convite/${convite}` : '#/criar-conta'}">Ainda não tenho conta</a>
-    </div>
-    <p class="nota">Esqueceu a senha? Peça à administradora para criar uma nova.</p>`);
+    </div>`);
+}
+
+// E-mail (obrigatório) e WhatsApp (opcional), no cadastro e nas configurações.
+function camposContato(eu = {}) {
+  return h`
+    <label class="campo"><span>E-mail</span><input name="email" type="email" required maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" value="${eu.email || ''}"><small>Para recuperar a senha se você esquecer. Também dá para entrar com ele.</small></label>
+    <label class="campo"><span>WhatsApp <small>(opcional)</small></span><input name="whatsapp" type="tel" maxlength="20" autocomplete="tel" inputmode="tel" placeholder="(83) 99999-9999" value="${eu.whatsapp ? formatarZap(eu.whatsapp) : ''}"></label>`;
+}
+
+function formatarZap(n) {
+  const m = String(n).match(/^(?:55)?(\d{2})(\d{4,5})(\d{4})$/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : n;
+}
+
+function telaEsqueci() {
+  document.title = 'Esqueci minha senha | Study Rats';
+  telaSolta(h`
+    <h1>Esqueci minha senha</h1>
+    <p>Informe o e-mail ou o nome de usuário da sua conta. Vamos mandar um link para você criar uma senha nova.</p>
+    <form data-form="esqueci" novalidate>
+      <label class="campo"><span>E-mail ou usuário</span><input name="login" required maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      <button type="submit" class="botao primario largo">Enviar link</button>
+    </form>
+    <div class="botoes botoes-coluna"><a class="botao secundario" href="#/entrar">Voltar para entrar</a></div>`);
+}
+
+function telaEsqueciEnviado(recuperacao) {
+  telaSolta(h`
+    <h1>Confira seu e-mail</h1>
+    ${recuperacao ? h`
+      <p>Se existir uma conta com esse e-mail ou usuário, e ela tiver um e-mail cadastrado, mandamos um link para criar uma senha nova. Ele vale por 1 hora.</p>
+      <p class="nota">Não chegou em alguns minutos? Olhe a caixa de spam. Se a conta não tem e-mail cadastrado, peça à administradora uma senha provisória.</p>`
+    : h`<p>O envio de e-mails ainda não está ligado neste app. Por enquanto, peça à administradora uma senha provisória.</p>`}
+    <div class="botoes botoes-coluna"><a class="botao primario" href="#/entrar">Voltar para entrar</a></div>`);
+}
+
+// Link do e-mail: #/nova-senha?t=TOKEN
+async function telaNovaSenha() {
+  document.title = 'Senha nova | Study Rats';
+  const token = new URLSearchParams(location.hash.split('?')[1] || '').get('t') || '';
+  telaSolta(h`<h1>Senha nova</h1><p>Conferindo o link…</p>`);
+  let r;
+  try { r = await api('POST', '/api/senha/conferir', { token }); } catch (e) {
+    telaSolta(h`<h1>Link vencido</h1><p>${e.message}</p>
+      <div class="botoes botoes-coluna"><a class="botao primario" href="#/esqueci">Pedir um link novo</a><a class="botao secundario" href="#/entrar">Voltar para entrar</a></div>`);
+    return;
+  }
+  telaSolta(h`
+    <h1>Senha nova</h1>
+    <p>Oi, ${primeiroNome(r.nome)}! Escolha a senha nova da conta <strong>${r.usuario}</strong>.</p>
+    <form data-form="nova-senha" data-token="${token}" novalidate>
+      ${campoSenha('nova', 'Senha nova', 'new-password', `No mínimo ${E.senhaMin} caracteres.`)}
+      ${campoSenha('nova2', 'Repita a senha nova', 'new-password')}
+      <button type="submit" class="botao primario largo">Salvar e entrar</button>
+    </form>`);
 }
 
 // Criar conta. O código de convite é opcional: sem ele, a pessoa cria ou entra num desafio depois.
@@ -389,7 +448,8 @@ function telaCadastro(codigo) {
     <p id="convite-info">${codigo ? 'Conferindo o convite…' : 'Leva um minuto. Depois você cria um desafio ou entra no desafio dos amigos.'}</p>
     <form data-form="cadastro" novalidate>
       <label class="campo"><span>Seu nome</span><input name="nome" required maxlength="80" autocomplete="name"></label>
-      <label class="campo"><span>Nome de usuário</span><input name="usuario" required maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false"><small>Sem espaços nem acentos. É o que você vai digitar para entrar.</small></label>
+      <label class="campo"><span>Nome de usuário</span><input name="usuario" required maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false"><small>Sem espaços nem acentos. Você pode entrar com ele ou com o e-mail.</small></label>
+      ${camposContato()}
       ${campoSenha('senha', 'Senha', 'new-password', `No mínimo ${E.senhaMin} caracteres.`)}
       ${campoSenha('senha2', 'Repita a senha', 'new-password')}
       <label class="campo"><span>Código de convite <small>(opcional)</small></span><input name="codigo" maxlength="9" value="${codigo || ''}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex.: K7M2QX" class="campo-codigo"><small>Se um amigo te mandou um código, coloque aqui para entrar direto no desafio dele.</small></label>
@@ -866,6 +926,7 @@ async function telaMais() {
       <ul class="menu">
         ${item('#/grupos', 'Criar ou entrar em um desafio', 'Novo desafio, entrar com código e convidar amigos')}
         ${item('#/instalar', 'Instalar no celular', 'Deixar o app na tela inicial')}
+        ${item('#/contato', 'E-mail e WhatsApp', E.eu.email || 'Cadastre seu e-mail para recuperar a senha')}
         ${item('#/senha', 'Trocar minha senha', 'Escolher uma senha nova')}
       </ul>
       ${ehAdmin() ? h`
@@ -874,6 +935,17 @@ async function telaMais() {
           ${item('#/usuarios', 'Contas', 'Todas as pessoas do app e senhas provisórias')}
         </ul>` : ''}
       <div class="botoes"><button type="button" class="botao secundario" data-acao="sair">Sair</button></div>`);
+}
+
+function telaContato() {
+  moldura('contato', {
+    titulo: 'E-mail e WhatsApp', voltar: '#/mais',
+    conteudo: h`<form data-form="contato" class="formulario" novalidate>
+      ${camposContato(E.eu)}
+      <p class="nota">Só você e a administradora veem esses dados. O e-mail serve para entrar e para recuperar a senha.</p>
+      <div class="botoes"><button type="submit" class="botao primario">Salvar</button></div>
+    </form>`,
+  });
 }
 
 function telaSenha() {
@@ -1056,12 +1128,13 @@ async function telaUsuarios() {
 // ---------- navegação ----------
 const ROTAS = {
   ranking: telaRanking, mural: telaMural, registrar: telaFormRegistro, editar: telaFormRegistro, registro: telaRegistro,
-  eu: telaPessoa, pessoa: telaPessoa, mais: telaMais, senha: telaSenha, instalar: telaInstalar,
+  eu: telaPessoa, pessoa: telaPessoa, mais: telaMais, contato: telaContato, senha: telaSenha, instalar: telaInstalar,
   desafios: telaGrupos, usuarios: telaUsuarios, perfil: telaPerfil, grupos: telaGrupos, grupo: telaGrupo, convite: telaConvite,
 };
 
 let rotaAtual = '';
 async function navegar() {
+  if (/^#\/nova-senha/.test(location.hash)) return telaNovaSenha();
   if (!E.eu) return telaEntrar();
   if (E.eu.trocar_senha) return telaTrocarSenhaObrigatoria();
   const [caminho, consulta] = location.hash.replace(/^#\/?/, '').split('?');
@@ -1099,15 +1172,32 @@ const FORMS = {
   },
   async 'primeiro-acesso'(form) {
     senhasIguais(form, 'senha', 'senha2');
-    const r = await api('POST', '/api/primeiro-acesso', { nome: form.nome.value, usuario: form.usuario.value, senha: form.senha.value, grupo: form.grupo.value });
+    const r = await api('POST', '/api/primeiro-acesso', { nome: form.nome.value, usuario: form.usuario.value, email: form.email.value, whatsapp: form.whatsapp.value, senha: form.senha.value, grupo: form.grupo.value });
     if (r.grupo) escolherGrupo(r.grupo.id);
     location.hash = r.grupo ? `#/grupo/${r.grupo.id}` : '#/grupos';
     await iniciarSessao();
     aviso('Pronto! Agora convide os amigos com o código do desafio.');
   },
+  async esqueci(form) {
+    const r = await api('POST', '/api/senha/esqueci', { login: form.login.value });
+    telaEsqueciEnviado(r.recuperacao);
+  },
+  async 'nova-senha'(form) {
+    senhasIguais(form, 'nova', 'nova2');
+    await api('POST', '/api/senha/redefinir', { token: form.dataset.token, senha: form.nova.value });
+    history.replaceState(null, '', '#/ranking');
+    await iniciarSessao();
+    aviso('Senha nova salva. Você já entrou.');
+  },
+  async contato(form) {
+    const r = await api('PUT', '/api/eu/contato', { email: form.email.value, whatsapp: form.whatsapp.value });
+    Object.assign(E.eu, { email: r.email, whatsapp: r.whatsapp });
+    aviso('Contato salvo.');
+    ir('#/mais');
+  },
   async cadastro(form) {
     senhasIguais(form, 'senha', 'senha2');
-    const r = await api('POST', '/api/cadastro', { codigo: form.codigo.value, nome: form.nome.value, usuario: form.usuario.value, senha: form.senha.value });
+    const r = await api('POST', '/api/cadastro', { codigo: form.codigo.value, nome: form.nome.value, usuario: form.usuario.value, email: form.email.value, whatsapp: form.whatsapp.value, senha: form.senha.value });
     if (r.grupo) escolherGrupo(r.grupo);
     location.hash = r.grupo ? '#/ranking' : '#/grupos';
     await iniciarSessao();

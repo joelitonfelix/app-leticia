@@ -8,6 +8,7 @@ const multer = require('multer');
 const auth = require('./auth');
 const { transacao } = require('./db');
 const { dataValida, somarDias, hoje } = require('./datas');
+const { criarCorreio } = require('./correio');
 
 const PERFIS = { admin: 'Administrador', participante: 'Participante' };
 const MAX_QUESTOES = 2000; // por registro
@@ -23,6 +24,8 @@ const DURACAO_PADRAO = 30; // dias de um desafio novo, quando não vêm as datas
 // Códigos de convite: 6 letras e números, sem os que se confundem (0/O, 1/I/L).
 const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const TAM_CODIGO = 6;
+const REDEFINICAO_MIN = 60; // validade do link de "esqueci minha senha"
+const MAX_PEDIDOS_HORA = 3; // pedidos de redefinição por pessoa por hora
 
 class Erro extends Error {
   constructor(status, mensagem, codigo) {
@@ -46,6 +49,31 @@ function texto(v, { max = 200, obrigatorio = false, nome = 'campo' } = {}) {
 function data(v, nome = 'a data') {
   if (!dataValida(v)) throw new Erro(400, `Informe ${nome} corretamente.`);
   return v;
+}
+
+// E-mail: minúsculo, sem espaços. Devolve null quando vazio e não obrigatório.
+function email(v, obrigatorio = true) {
+  const s = v == null ? '' : String(v).trim().toLowerCase();
+  if (!s) {
+    if (obrigatorio) throw new Erro(400, 'Informe seu e-mail.');
+    return null;
+  }
+  if (s.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s)) throw new Erro(400, 'Esse e-mail não parece certo. Confira, por favor.');
+  return s;
+}
+
+// WhatsApp: só os números, com DDD (e DDI, opcional). Opcional.
+function whatsapp(v) {
+  const s = v == null ? '' : String(v).replace(/\D/g, '');
+  if (!s) return null;
+  if (s.length < 10 || s.length > 15) throw new Erro(400, 'Informe o WhatsApp com DDD, por exemplo (83) 99999-9999.');
+  return s;
+}
+
+// Erro de e-mail repetido (índice único usuarios_email).
+function emailRepetido(e) {
+  if (e && e.code === '23505' && String(e.constraint || '').includes('email')) throw new Erro(409, 'Esse e-mail já está em uso por outra conta.');
+  throw e;
 }
 
 function inteiro(v) {
@@ -129,7 +157,7 @@ const SELECT_REGISTRO = `
          exists(select 1 from curtidas c where c.registro_id = r.id and c.usuario_id = $1) as eu_curti
     from registros r join usuarios u on u.id = r.usuario_id`;
 
-function criarApp(pool) {
+function criarApp(pool, { correio = criarCorreio() } = {}) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -199,7 +227,7 @@ function criarApp(pool) {
     } else {
       grupos = (await pool.query(SELECT_GRUPOS, [eu.id, hoje()])).rows;
     }
-    res.json({ configurado, eu, grupos, hoje: hoje(), senhaMin: auth.SENHA_MIN, perfis: PERFIS, diasParaTras: DIAS_PARA_TRAS, maxQuestoes: MAX_QUESTOES });
+    res.json({ configurado, eu, grupos, recuperacao: correio.configurado, hoje: hoje(), senhaMin: auth.SENHA_MIN, perfis: PERFIS, diasParaTras: DIAS_PARA_TRAS, maxQuestoes: MAX_QUESTOES });
   });
 
   // Cria um desafio com um código de convite novo e põe a pessoa como dona.
@@ -247,6 +275,8 @@ function criarApp(pool) {
     const usuario = auth.normalizarUsuario(req.body.usuario);
     const nome = texto(req.body.nome, { max: 80, obrigatorio: true, nome: 'o nome' });
     const grupo = nomeGrupo(req.body.grupo, false);
+    const mail = email(req.body.email);
+    const zap = whatsapp(req.body.whatsapp);
     const e = auth.validarUsuario(usuario) || auth.validarSenha(req.body.senha, usuario);
     if (e) throw new Erro(400, e);
     const hash = await auth.gerarHash(req.body.senha);
@@ -255,8 +285,8 @@ function criarApp(pool) {
       const { rows } = await c.query('select exists(select 1 from usuarios) as tem');
       if (rows[0].tem) throw new Erro(409, 'O app já foi configurado. Entre com seu usuário e senha.');
       const u = await c.query(
-        `insert into usuarios (usuario, nome, senha_hash, perfil) values ($1,$2,$3,'admin') returning id`,
-        [usuario, nome, hash],
+        `insert into usuarios (usuario, nome, senha_hash, perfil, email, whatsapp) values ($1,$2,$3,'admin',$4,$5) returning id`,
+        [usuario, nome, hash, mail, zap],
       );
       const id = u.rows[0].id;
       const g = grupo ? await criarGrupo(c, lerDesafio({ nome: grupo }), id) : null;
@@ -287,6 +317,8 @@ function criarApp(pool) {
     if (comCodigo && !codigo) throw new Erro(400, 'Código de convite não encontrado. Confira com quem te convidou.');
     const usuario = auth.normalizarUsuario(req.body.usuario);
     const nome = texto(req.body.nome, { max: 80, obrigatorio: true, nome: 'o nome' });
+    const mail = email(req.body.email);
+    const zap = whatsapp(req.body.whatsapp);
     const e = auth.validarUsuario(usuario) || auth.validarSenha(req.body.senha, usuario);
     if (e) throw new Erro(400, e);
     const hash = await auth.gerarHash(req.body.senha);
@@ -298,10 +330,10 @@ function criarApp(pool) {
       const { rows: gs } = codigo ? await c.query('select id from grupos where codigo = $1', [codigo]) : { rows: [] };
       if (codigo && !gs[0]) throw new Erro(400, 'Código de convite não encontrado. Confira com quem te convidou.');
       const u = await c.query(
-        `insert into usuarios (usuario, nome, senha_hash, perfil) values ($1,$2,$3,'participante')
+        `insert into usuarios (usuario, nome, senha_hash, perfil, email, whatsapp) values ($1,$2,$3,'participante',$4,$5)
          on conflict (usuario) do nothing returning id`,
-        [usuario, nome, hash],
-      );
+        [usuario, nome, hash, mail, zap],
+      ).catch(emailRepetido);
       if (!u.rows[0]) throw new Erro(409, 'Já existe alguém com esse nome de usuário. Escolha outro.');
       if (gs[0]) await c.query('insert into membros (grupo_id, usuario_id) values ($1,$2)', [gs[0].id, u.rows[0].id]);
       return { id: u.rows[0].id, grupo: gs[0] ? gs[0].id : null };
@@ -314,8 +346,9 @@ function criarApp(pool) {
     if (!limiteLogin.permitido(req.ip)) throw new Erro(429, 'Muitas tentativas. Aguarde alguns minutos e tente de novo.');
     const usuario = auth.normalizarUsuario(req.body.usuario);
     const senha = typeof req.body.senha === 'string' ? req.body.senha.slice(0, 300) : '';
-    const invalido = new Erro(401, 'Usuário ou senha incorretos.');
-    const { rows } = await pool.query('select * from usuarios where usuario = $1', [usuario]);
+    const invalido = new Erro(401, 'Usuário (ou e-mail) ou senha incorretos.');
+    const { rows } = await pool.query(
+      usuario.includes('@') ? 'select * from usuarios where lower(email) = $1' : 'select * from usuarios where usuario = $1', [usuario]);
     const u = rows[0];
     if (!u || !u.ativo) {
       await auth.gastarTempo(senha);
@@ -338,6 +371,85 @@ function criarApp(pool) {
     await pool.query('update usuarios set falhas = 0, bloqueado_ate = null where id = $1', [u.id]);
     await pool.query('delete from sessoes where expira_em < now()');
     await auth.criarSessao(pool, req, res, u.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- esqueci minha senha ----------
+  // Endereço do app nos links dos e-mails. No Railway vem do domínio público do serviço.
+  function enderecoDoApp(req) {
+    if (process.env.APP_URL) return process.env.APP_URL.replace(/\/+$/, '');
+    if (process.env.RAILWAY_PUBLIC_DOMAIN) return `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`;
+    return `${req.protocol}://${req.get('host')}`;
+  }
+
+  const limiteRecuperacao = auth.criarLimitador({ max: 10, janelaMs: 15 * 60000 });
+  // Responde sempre igual, exista ou não a conta, para não revelar quem está cadastrado.
+  api.post('/senha/esqueci', async (req, res) => {
+    if (!limiteRecuperacao.permitido(req.ip)) throw new Erro(429, 'Muitas tentativas. Aguarde alguns minutos.');
+    const login = auth.normalizarUsuario(req.body.login).slice(0, 254);
+    const resposta = { ok: true, recuperacao: correio.configurado };
+    if (!login) throw new Erro(400, 'Informe seu e-mail ou nome de usuário.');
+    const { rows } = await pool.query(
+      `select id, nome, email from usuarios
+        where ativo and email is not null and ${login.includes('@') ? 'lower(email) = $1' : 'usuario = $1'}`, [login]);
+    const u = rows[0];
+    if (!u) return res.json(resposta);
+    const { rows: n } = await pool.query(
+      `select count(*)::int as n from redefinicoes where usuario_id = $1 and criado_em > now() - interval '1 hour'`, [u.id]);
+    if (n[0].n >= MAX_PEDIDOS_HORA) return res.json(resposta);
+    const token = crypto.randomBytes(32).toString('base64url');
+    await pool.query(
+      `insert into redefinicoes (token_hash, usuario_id, expira_em) values ($1, $2, now() + make_interval(mins => $3))`,
+      [auth.hashToken(token), u.id, REDEFINICAO_MIN]);
+    const link = `${enderecoDoApp(req)}/#/nova-senha?t=${token}`;
+    const primeiro = String(u.nome).split(/\s+/)[0];
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    correio.enviar({
+      para: u.email,
+      nome: u.nome,
+      assunto: 'Crie uma senha nova no Study Rats',
+      texto: `Oi, ${primeiro}!\n\nAlguém (provavelmente você) pediu para trocar a senha do Study Rats.\n`
+        + `Para criar uma senha nova, abra este link (vale por ${REDEFINICAO_MIN} minutos):\n\n${link}\n\n`
+        + 'Se não foi você, é só ignorar este e-mail: sua senha continua a mesma.',
+      html: `<div style="font-family:Arial,sans-serif;font-size:16px;color:#222;max-width:480px">`
+        + `<p>Oi, ${esc(primeiro)}!</p><p>Alguém (provavelmente você) pediu para trocar a senha do <b>Study Rats</b>.</p>`
+        + `<p><a href="${esc(link)}" style="display:inline-block;background:#8538fd;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold">Criar senha nova</a></p>`
+        + `<p style="color:#666;font-size:14px">O link vale por ${REDEFINICAO_MIN} minutos. Se não foi você, é só ignorar este e-mail: sua senha continua a mesma.</p></div>`,
+    }).catch((e) => console.error('Erro ao enviar e-mail de redefinição:', e.message));
+    res.json(resposta);
+  });
+
+  async function buscarRedefinicao(db, token) {
+    const t = typeof token === 'string' && token.length <= 100 ? token : '';
+    const { rows } = t ? await db.query(
+      `select r.token_hash, u.id, u.usuario, u.nome from redefinicoes r join usuarios u on u.id = r.usuario_id
+        where r.token_hash = $1 and r.usado_em is null and r.expira_em > now() and u.ativo`, [auth.hashToken(t)]) : { rows: [] };
+    if (!rows[0]) throw new Erro(400, 'Esse link não vale mais. Ele expira em uma hora e só pode ser usado uma vez. Peça um novo.', 'link-invalido');
+    return rows[0];
+  }
+
+  api.post('/senha/conferir', async (req, res) => {
+    if (!limiteRecuperacao.permitido(req.ip)) throw new Erro(429, 'Muitas tentativas. Aguarde alguns minutos.');
+    const r = await buscarRedefinicao(pool, req.body.token);
+    res.json({ nome: r.nome, usuario: r.usuario });
+  });
+
+  api.post('/senha/redefinir', async (req, res) => {
+    if (!limiteRecuperacao.permitido(req.ip)) throw new Erro(429, 'Muitas tentativas. Aguarde alguns minutos.');
+    const id = await transacao(pool, async (c) => {
+      const r = await buscarRedefinicao(c, req.body.token);
+      const e = auth.validarSenha(req.body.senha, r.usuario);
+      if (e) throw new Erro(400, e);
+      const hash = await auth.gerarHash(req.body.senha);
+      const marcado = await c.query('update redefinicoes set usado_em = now() where token_hash = $1 and usado_em is null', [r.token_hash]);
+      if (!marcado.rowCount) throw new Erro(400, 'Esse link já foi usado. Peça um novo.', 'link-invalido');
+      await c.query('update redefinicoes set usado_em = now() where usuario_id = $1 and usado_em is null', [r.id]);
+      await c.query('update usuarios set senha_hash = $2, trocar_senha = false, falhas = 0, bloqueado_ate = null where id = $1', [r.id, hash]);
+      // Sai de todos os aparelhos; entra só neste.
+      await c.query('delete from sessoes where usuario_id = $1', [r.id]);
+      return r.id;
+    });
+    await auth.criarSessao(pool, req, res, id);
     res.json({ ok: true });
   });
 
@@ -372,6 +484,14 @@ function criarApp(pool) {
     await pool.query('delete from sessoes where usuario_id = $1', [req.eu.id]);
     await auth.criarSessao(pool, req, res, req.eu.id);
     res.json({ ok: true });
+  });
+
+  // E-mail e WhatsApp da própria pessoa.
+  api.put('/eu/contato', async (req, res) => {
+    const mail = email(req.body.email);
+    const zap = whatsapp(req.body.whatsapp);
+    await pool.query('update usuarios set email = $2, whatsapp = $3 where id = $1', [req.eu.id, mail, zap]).catch(emailRepetido);
+    res.json({ ok: true, email: mail, whatsapp: zap });
   });
 
   // ---------- grupos ----------
@@ -844,7 +964,7 @@ function criarApp(pool) {
 
   // ---------- usuários (administrador) ----------
   api.get('/usuarios', soAdmin, async (req, res) => {
-    const { rows } = await pool.query('select id, usuario, nome, perfil, ativo, trocar_senha, criado_em from usuarios order by ativo desc, lower(nome)');
+    const { rows } = await pool.query('select id, usuario, nome, perfil, ativo, trocar_senha, email is not null as tem_email, criado_em from usuarios order by ativo desc, lower(nome)');
     res.json(rows);
   });
 
