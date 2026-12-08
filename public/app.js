@@ -47,10 +47,21 @@ function iniciais(nome) {
   return ((p[0][0] || '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
 }
 const primeiroNome = (nome) => String(nome || '').trim().split(/\s+/)[0];
-// Avatar de uma pessoa ({ id, nome, foto_v }): a foto de perfil, se houver; senão, as iniciais.
+// Ratinhos desenhados (em /ratos/<id>.svg): id, nome e a cor sugerida.
+const RATOS = [['estudioso', 'Estudioso', 'roxo'], ['feliz', 'Feliz', 'amarelo'], ['rindo', 'Chorando de rir', 'amarelo'], ['apaixonado', 'Apaixonado', 'vermelho'],
+  ['dancante', 'Dançante', 'rosa'], ['descolado', 'Descolado', 'azul'], ['campeao', 'Campeão', 'amarelo'], ['maromba', 'Maromba', 'vermelho'],
+  ['cafe', 'Movido a café', 'laranja'], ['preguicoso', 'Preguiçoso', 'verde'], ['dormindo', 'Dormindo no livro', 'roxo'], ['confuso', 'Confuso', 'cinza'],
+  ['chocado', 'Chocado', 'laranja'], ['nervoso', 'Nervoso de prova', 'azul'], ['triste', 'Triste', 'azul'], ['bravo', 'Bravo', 'vermelho'],
+  ['doente', 'Doente', 'verde'], ['astronauta', 'Astronauta', 'cinza']];
+const imgRato = (id) => h`<img src="/ratos/${id}.svg" alt="" class="rato-img" decoding="async">`;
+// Dados do avatar de uma pessoa, vindos da API com outros nomes de campo.
+const pessoaAvatar = (r, id = r.usuario_id) => ({ id, nome: r.nome, foto_v: r.foto_v, avatar_rato: r.avatar_rato, avatar_cor: r.avatar_cor });
+// Avatar de uma pessoa: a foto de perfil; senão, o ratinho escolhido; senão, as iniciais.
 const avatar = (p, eu, extra = '') => (p.foto_v
   ? h`<span class="avatar avatar-foto ${extra}" aria-hidden="true"><img src="/api/usuarios/${p.id}/foto?v=${p.foto_v}" alt="" loading="lazy" decoding="async"></span>`
-  : h`<span class="avatar ${eu ? 'avatar-eu' : ''} ${extra}" aria-hidden="true">${iniciais(p.nome)}</span>`);
+  : p.avatar_rato
+    ? h`<span class="avatar avatar-rato cor-${p.avatar_cor || 'roxo'} ${extra}" aria-hidden="true">${imgRato(p.avatar_rato)}</span>`
+    : h`<span class="avatar ${eu ? 'avatar-eu' : ''} ${extra}" aria-hidden="true">${iniciais(p.nome)}</span>`);
 function saudacao() {
   const hora = new Date().getHours();
   return hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
@@ -121,6 +132,7 @@ const EMOJIS_DESAFIO = ['📚', '🧠', '🎯', '🏆', '🔥', '⚡', '🐀', '
 const CORES_DESAFIO = [['roxo', 'Roxo'], ['azul', 'Azul'], ['verde', 'Verde'], ['amarelo', 'Amarelo'], ['laranja', 'Laranja'], ['rosa', 'Rosa'], ['vermelho', 'Vermelho'], ['cinza', 'Cinza']];
 function iconeDesafio(g, classe = '') {
   if (g.icone_v) return h`<span class="ico-desafio ico-desafio-foto ${classe}" aria-hidden="true"><img src="/api/grupos/${g.id}/icone?v=${g.icone_v}" alt=""></span>`;
+  if (g.icone_rato) return h`<span class="ico-desafio ico-desafio-rato cor-${g.icone_cor || 'roxo'} ${classe}" aria-hidden="true">${imgRato(g.icone_rato)}</span>`;
   if (g.icone_emoji) return h`<span class="ico-desafio cor-${g.icone_cor || 'roxo'} ${classe}" aria-hidden="true">${g.icone_emoji}</span>`;
   return h`<span class="ico-desafio ico-desafio-padrao ${classe}" aria-hidden="true">${ICO.desafio}</span>`;
 }
@@ -247,7 +259,7 @@ function moldura(rota, { titulo, voltar, conteudo }) {
 function trocaGrupo() {
   const atual = grupoAtual();
   return h`<div class="grupos-chips" role="group" aria-label="Desafio">
-    ${E.grupos.map((g) => h`<button type="button" class="chip" data-acao="escolher-grupo" data-id="${g.id}" aria-pressed="${g.id === atual.id ? 'true' : 'false'}">${g.icone_v || g.icone_emoji ? iconeDesafio(g, 'ico-desafio-mini') : ''}${g.nome}</button>`)}
+    ${E.grupos.map((g) => h`<button type="button" class="chip" data-acao="escolher-grupo" data-id="${g.id}" aria-pressed="${g.id === atual.id ? 'true' : 'false'}">${g.icone_v || g.icone_emoji || g.icone_rato ? iconeDesafio(g, 'ico-desafio-mini') : ''}${g.nome}</button>`)}
     <a class="chip chip-mais" href="#/grupos">${ICO.nova}<span>Desafio</span></a>
   </div>`;
 }
@@ -524,7 +536,7 @@ function linhaRanking(l, lider, meta) {
   return h`
     <li><a class="rank ${eu ? 'rank-eu' : ''} ${l.posicao === 1 && l.questoes ? 'rank-lider' : ''}" href="#/pessoa/${l.usuario_id}">
       ${medalha(l.posicao)}
-      ${avatar({ id: l.usuario_id, nome: l.nome, foto_v: l.foto_v }, eu)}
+      ${avatar(pessoaAvatar(l), eu)}
       <span class="rank-meio">
         <span class="rank-nome">${l.nome}${eu ? h` <small>você</small>` : ''}</span>
         <span class="barra" aria-hidden="true"><span data-largura="${largura}"></span></span>
@@ -545,7 +557,7 @@ function podio(r) {
       <li class="podio-lugar podio-${i + 1}">
         <a href="#/pessoa/${l.usuario_id}" class="podio-pessoa">
           ${i === 0 ? h`<span class="podio-coroa" aria-hidden="true">${ICO.trofeu}</span>` : ''}
-          ${avatar({ id: l.usuario_id, nome: l.nome, foto_v: l.foto_v }, eu, 'podio-avatar')}
+          ${avatar(pessoaAvatar(l), eu, 'podio-avatar')}
           <strong class="podio-nome">${primeiroNome(l.nome)}${eu ? h` <small>você</small>` : ''}</strong>
           <span class="podio-questoes"><b>${fmtNum(l.questoes)}</b> questões</span>
           <span class="podio-metricas">
@@ -655,7 +667,7 @@ async function telaRanking(par) {
 // Cada registro numa linha compacta: quem, quantas questões, detalhes e a foto pequena ao lado.
 function cartaoRegistro(r, { semNome } = {}) {
   const p = pct(r.acertos, r.acertos == null ? 0 : r.quantidade);
-  const pessoa = { id: r.usuario_id, nome: r.nome, foto_v: r.foto_v };
+  const pessoa = pessoaAvatar(r);
   const detalhe = p != null ? `${p}% de acertos` : '';
   return h`
     <li class="checkin" data-registro="${r.id}">
@@ -742,7 +754,7 @@ async function telaRegistro(par, id) {
   const meu = r.usuario_id === E.eu.id;
   $('#tela').innerHTML = paraHtml(h`
     <article class="ficha">
-      <header class="post-topo">${avatar({ id: r.usuario_id, nome: r.nome, foto_v: r.foto_v }, meu)}<a href="#/pessoa/${r.usuario_id}" class="post-nome">${r.nome}</a><span class="suave">${diaDaSemana(r.dia)}, ${dataBr(r.dia)}</span></header>
+      <header class="post-topo">${avatar(pessoaAvatar(r), meu)}<a href="#/pessoa/${r.usuario_id}" class="post-nome">${r.nome}</a><span class="suave">${diaDaSemana(r.dia)}, ${dataBr(r.dia)}</span></header>
       <a href="/api/registros/${r.id}/foto?v=${encodeURIComponent(r.atualizado_em)}" target="_blank" rel="noopener" class="ficha-foto">
         <img src="/api/registros/${r.id}/foto?v=${encodeURIComponent(r.atualizado_em)}" alt="Foto de comprovação de ${r.nome}">
       </a>
@@ -888,10 +900,12 @@ async function telaPessoa(par, id) {
 // ---------- Foto de perfil ----------
 function telaPerfil() {
   const tem = !!E.eu.foto_v;
+  const ratoAtual = E.eu.avatar_rato;
+  const corAtual = E.eu.avatar_cor || 'roxo';
   moldura('perfil', {
     titulo: 'Foto de perfil', voltar: '#/mais',
     conteudo: h`
-      <div class="perfil-previa">${avatar(E.eu, true, 'avatar-gigante')}</div>
+      <div class="perfil-previa" id="perfil-previa">${avatar(E.eu, true, 'avatar-gigante')}</div>
       <p class="perfil-nome">${E.eu.nome}</p>
       <p class="nota perfil-nota">A foto aparece no ranking, no mural e nos seus desafios. Só quem está em algum desafio com você vê.</p>
       <div class="botoes botoes-coluna perfil-botoes">
@@ -899,8 +913,16 @@ function telaPerfil() {
           <input type="file" accept="image/*" class="so-leitor" data-acao-mudar="foto-perfil">
           ${ICO.camera}<span>${tem ? 'Trocar a foto' : 'Escolher uma foto'}</span>
         </label>
-        ${tem ? h`<button type="button" class="botao secundario perigo" data-acao="tirar-foto-perfil">Tirar a foto</button>` : ''}
-      </div>`,
+        ${tem || ratoAtual ? h`<button type="button" class="botao secundario perigo" data-acao="tirar-foto-perfil">${tem ? 'Tirar a foto' : 'Tirar o ratinho'}</button>` : ''}
+      </div>
+      <form data-form="avatar-rato" class="perfil-ratos" novalidate>
+        <h2 class="titulo-secao">Ou use um ratinho</h2>
+        <div class="grade-emoji grade-rato">${RATOS.map(([r, nome, cor]) => h`<label title="${nome}"><input type="radio" name="rato" value="${r}" data-cor="${cor}" class="so-leitor" data-acao-mudar="previa-avatar" ${r === ratoAtual ? cru('checked') : ''}><span>${imgRato(r)}</span></label>`)}</div>
+        <fieldset class="escolha-cor"><legend>Cor de fundo</legend>
+          <div class="grade-cor">${CORES_DESAFIO.map(([c, nome]) => h`<label title="${nome}"><input type="radio" name="cor" value="${c}" class="so-leitor" data-acao-mudar="previa-avatar" ${c === corAtual ? cru('checked') : ''}><span class="cor-${c}" aria-label="${nome}"></span></label>`)}</div>
+        </fieldset>
+        <div class="botoes"><button type="submit" class="botao primario">Usar este ratinho</button></div>
+      </form>`,
   });
 }
 
@@ -926,7 +948,7 @@ async function telaMais() {
   pintar(h`
       <a class="perfil-cartao" href="#/perfil">
         ${avatar(E.eu, true, 'avatar-grande')}
-        <span><strong>${E.eu.nome}</strong><small>${E.eu.foto_v ? 'Trocar a foto de perfil' : 'Adicionar uma foto de perfil'}</small></span>
+        <span><strong>${E.eu.nome}</strong><small>${E.eu.foto_v || E.eu.avatar_rato ? 'Trocar a foto de perfil' : 'Adicionar uma foto de perfil'}</small></span>
         ${ICO.seta}
       </a>
       ${E.grupos.length ? h`
@@ -1221,11 +1243,20 @@ const FORMS = {
     await atualizarGrupos();
     await recarregar();
   },
-  async 'icone-desafio'(form) {
-    const emoji = emojiEscolhido(form);
-    if (!emoji) throw new Error('Escolha um emoji.');
+  async 'avatar-rato'(form) {
+    const rato = (form.querySelector('input[name="rato"]:checked') || {}).value;
+    if (!rato) throw new Error('Escolha um ratinho.');
     const cor = (form.querySelector('input[name="cor"]:checked') || {}).value || 'roxo';
-    await api('PUT', `/api/grupos/${form.dataset.id}/icone`, { emoji, cor });
+    const r = await api('PUT', '/api/eu/avatar', { rato, cor });
+    Object.assign(E.eu, r);
+    aviso('Ratinho salvo na sua foto de perfil.');
+    telaPerfil();
+  },
+  async 'icone-desafio'(form) {
+    const e = iconeEscolhido(form);
+    if (!e.rato && !e.emoji) throw new Error('Escolha um ratinho ou um emoji.');
+    const cor = (form.querySelector('input[name="cor"]:checked') || {}).value || 'roxo';
+    await api('PUT', `/api/grupos/${form.dataset.id}/icone`, { ...e, cor });
     form.closest('dialog').close();
     aviso('Ícone do desafio salvo.');
     await atualizarGrupos();
@@ -1352,11 +1383,11 @@ const ACOES = {
   },
   async 'tentar-de-novo'() { await iniciarSessao(); },
   async 'tirar-foto-perfil'() {
-    const ok = await perguntar({ titulo: 'Tirar a foto de perfil?', texto: 'No lugar dela, aparecem as iniciais do seu nome.', botoes: [{ rotulo: 'Tirar a foto', valor: 'sim', estilo: 'primario perigo-cheio' }] });
+    const ok = await perguntar({ titulo: E.eu.foto_v ? 'Tirar a foto de perfil?' : 'Tirar o ratinho?', texto: 'No lugar, aparecem as iniciais do seu nome.', botoes: [{ rotulo: 'Tirar', valor: 'sim', estilo: 'primario perigo-cheio' }] });
     if (!ok) return;
     await api('DELETE', '/api/eu/foto');
-    E.eu.foto_v = null;
-    aviso('Foto tirada.');
+    Object.assign(E.eu, { foto_v: null, avatar_rato: null, avatar_cor: null });
+    aviso('Pronto, voltaram as iniciais.');
     telaPerfil();
   },
   'escolher-grupo'(el) {
@@ -1450,21 +1481,25 @@ const ACOES = {
   },
   'icone-desafio'() {
     const g = telaGrupo.dados;
-    const temIcone = g.icone_v || g.icone_emoji;
-    const emojiAtual = g.icone_emoji || '📚';
+    const temIcone = g.icone_v || g.icone_emoji || g.icone_rato;
+    const atual = g.icone_rato ? `rato:${g.icone_rato}` : g.icone_emoji ? `emoji:${g.icone_emoji}` : 'rato:estudioso';
+    const emojiAtual = g.icone_emoji || '';
     const corAtual = g.icone_cor || 'roxo';
     abrirJanela(h`<h2>Ícone do desafio</h2>
       <form data-form="icone-desafio" data-id="${g.id}" novalidate>
-        <div class="icone-previa" id="icone-previa">${temIcone ? iconeDesafio(g, 'ico-desafio-gigante') : iconeDesafio({ icone_emoji: emojiAtual, icone_cor: corAtual }, 'ico-desafio-gigante')}</div>
-        <fieldset class="escolha-emoji"><legend>Escolha um emoji</legend>
-          <div class="grade-emoji">${EMOJIS_DESAFIO.map((e) => h`<label><input type="radio" name="emoji" value="${e}" class="so-leitor" data-acao-mudar="previa-icone" ${e === emojiAtual ? cru('checked') : ''}><span>${e}</span></label>`)}</div>
+        <div class="icone-previa" id="icone-previa">${temIcone ? iconeDesafio(g, 'ico-desafio-gigante') : iconeDesafio({ icone_rato: 'estudioso', icone_cor: corAtual }, 'ico-desafio-gigante')}</div>
+        <fieldset class="escolha-emoji"><legend>Ratinhos</legend>
+          <div class="grade-emoji grade-rato">${RATOS.map(([r, nome]) => h`<label title="${nome}"><input type="radio" name="escolha" value="rato:${r}" class="so-leitor" data-acao-mudar="previa-icone" ${atual === `rato:${r}` ? cru('checked') : ''}><span>${imgRato(r)}</span></label>`)}</div>
         </fieldset>
-        <label class="campo"><span>Ou digite outro emoji</span><input name="outro" maxlength="16" autocomplete="off" placeholder="Ex.: 🦊" data-acao-mudar="previa-icone" ${EMOJIS_DESAFIO.includes(emojiAtual) ? '' : cru(`value="${esc(emojiAtual)}"`)}></label>
+        <fieldset class="escolha-emoji"><legend>Ou um emoji</legend>
+          <div class="grade-emoji">${EMOJIS_DESAFIO.map((e) => h`<label><input type="radio" name="escolha" value="emoji:${e}" class="so-leitor" data-acao-mudar="previa-icone" ${atual === `emoji:${e}` ? cru('checked') : ''}><span>${e}</span></label>`)}</div>
+        </fieldset>
+        <label class="campo"><span>Ou digite outro emoji</span><input name="outro" maxlength="16" autocomplete="off" placeholder="Ex.: 🦊" data-acao-mudar="previa-icone" ${emojiAtual && !EMOJIS_DESAFIO.includes(emojiAtual) ? cru(`value="${esc(emojiAtual)}"`) : ''}></label>
         <fieldset class="escolha-cor"><legend>Cor de fundo</legend>
           <div class="grade-cor">${CORES_DESAFIO.map(([c, nome]) => h`<label title="${nome}"><input type="radio" name="cor" value="${c}" class="so-leitor" data-acao-mudar="previa-icone" ${c === corAtual ? cru('checked') : ''}><span class="cor-${c}" aria-label="${nome}"></span></label>`)}</div>
         </fieldset>
         <div class="botoes botoes-coluna">
-          <button type="submit" class="botao primario">Usar este emoji</button>
+          <button type="submit" class="botao primario">Salvar ícone</button>
           <label class="botao secundario">
             <input type="file" accept="image/*" class="so-leitor" data-acao-mudar="icone-foto" data-id="${g.id}">
             ${ICO.camera}<span>Usar uma foto</span>
@@ -1525,14 +1560,30 @@ const ACOES = {
 };
 
 // Ações disparadas quando um campo muda (select de desafio, escolha de foto).
-const emojiEscolhido = (form) => form.outro.value.trim() || (form.querySelector('input[name="emoji"]:checked') || {}).value || '';
+// O que está escolhido na janela do ícone: { rato } ou { emoji } (o emoji digitado vale mais).
+function iconeEscolhido(form) {
+  const digitado = form.outro.value.trim();
+  if (digitado) return { emoji: digitado };
+  const v = (form.querySelector('input[name="escolha"]:checked') || {}).value || '';
+  if (v.startsWith('rato:')) return { rato: v.slice(5) };
+  if (v.startsWith('emoji:')) return { emoji: v.slice(6) };
+  return {};
+}
 const MUDANCAS = {
   'previa-icone'(el) {
     const form = el.closest('form');
-    if (el.name === 'emoji') form.outro.value = '';
+    if (el.name === 'escolha') form.outro.value = '';
     const cor = (form.querySelector('input[name="cor"]:checked') || {}).value || 'roxo';
-    const emoji = emojiEscolhido(form);
-    $('#icone-previa').innerHTML = paraHtml(emoji ? iconeDesafio({ icone_emoji: emoji, icone_cor: cor }, 'ico-desafio-gigante') : iconeDesafio({}, 'ico-desafio-gigante'));
+    const e = iconeEscolhido(form);
+    $('#icone-previa').innerHTML = paraHtml(iconeDesafio({ icone_rato: e.rato, icone_emoji: e.emoji, icone_cor: cor }, 'ico-desafio-gigante'));
+  },
+  'previa-avatar'(el) {
+    const form = el.closest('form');
+    // Ao trocar de ratinho, já sugere a cor dele.
+    if (el.name === 'rato') { const c = form.querySelector(`input[name="cor"][value="${el.dataset.cor}"]`); if (c) c.checked = true; }
+    const rato = (form.querySelector('input[name="rato"]:checked') || {}).value;
+    const cor = (form.querySelector('input[name="cor"]:checked') || {}).value || 'roxo';
+    if (rato) $('#perfil-previa').innerHTML = paraHtml(avatar({ nome: E.eu.nome, avatar_rato: rato, avatar_cor: cor }, true, 'avatar-gigante'));
   },
   async 'icone-foto'(el) {
     const arquivo = el.files[0];
@@ -1559,7 +1610,7 @@ const MUDANCAS = {
       const fd = new FormData();
       fd.append('foto', await recortarQuadrado(img, 512, 0.85), 'perfil.jpg');
       const r = await api('PUT', '/api/eu/foto', fd);
-      E.eu.foto_v = r.foto_v;
+      Object.assign(E.eu, { foto_v: r.foto_v, avatar_rato: null, avatar_cor: null });
       aviso('Foto de perfil salva.');
     } finally { el.value = ''; }
     telaPerfil();

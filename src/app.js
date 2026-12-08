@@ -18,7 +18,9 @@ const MAX_MINIATURA = 1024 * 1024;
 const POR_PAGINA = 20;
 const MAX_FOTO_PERFIL = 2 * 1024 * 1024;
 // Versão da foto de perfil (para o endereço da imagem); null quando a pessoa não tem foto.
-const FOTO_V = (t) => `(extract(epoch from ${t}.foto_em) * 1000)::bigint as foto_v`;
+const FOTO_V = (t) => `(extract(epoch from ${t}.foto_em) * 1000)::bigint as foto_v, ${t}.avatar_rato, ${t}.avatar_cor`;
+// Ratinhos desenhados (public/ratos/<nome>.svg), para o ícone do desafio e o avatar.
+const RATOS = ['estudioso', 'feliz', 'rindo', 'apaixonado', 'dancante', 'descolado', 'campeao', 'maromba', 'cafe', 'preguicoso', 'dormindo', 'confuso', 'chocado', 'nervoso', 'triste', 'bravo', 'doente', 'astronauta'];
 const MAX_GRUPOS = 30; // desafios por pessoa
 const DURACAO_PADRAO = 30; // dias de um desafio novo, quando não vêm as datas
 // Códigos de convite: 6 letras e números, sem os que se confundem (0/O, 1/I/L).
@@ -143,7 +145,7 @@ const VISIVEL = (coluna) => `(${coluna} = $1 or exists(
 // No banco, a tabela continua se chamando grupos. $2 é o dia de hoje.
 const SITUACAO = (t) => `case when $2::date < ${t}.inicio then 'futuro' when $2::date > ${t}.fim then 'encerrado' else 'andamento' end as situacao`;
 // Ícone do desafio: emoji e cor, e a versão da foto (null quando não tem foto).
-const ICONE = (t) => `${t}.icone_emoji, ${t}.icone_cor, case when ${t}.icone is not null then (extract(epoch from ${t}.icone_em) * 1000)::bigint end as icone_v`;
+const ICONE = (t) => `${t}.icone_emoji, ${t}.icone_rato, ${t}.icone_cor, case when ${t}.icone is not null then (extract(epoch from ${t}.icone_em) * 1000)::bigint end as icone_v`;
 const CORES_ICONE = ['roxo', 'azul', 'verde', 'amarelo', 'laranja', 'rosa', 'vermelho', 'cinza'];
 const MAX_ICONE = 1024 * 1024;
 
@@ -939,16 +941,16 @@ function criarApp(pool, { correio = criarCorreio() } = {}) {
          on conflict (usuario_id) do update set foto = excluded.foto, mime = excluded.mime`,
         [req.eu.id, req.file.buffer, mime],
       );
-      await c.query('update usuarios set foto_em = clock_timestamp() where id = $1', [req.eu.id]);
+      await c.query('update usuarios set foto_em = clock_timestamp(), avatar_rato = null, avatar_cor = null where id = $1', [req.eu.id]);
     });
     const { rows } = await pool.query(`select ${FOTO_V('u')} from usuarios u where id = $1`, [req.eu.id]);
-    res.json({ foto_v: rows[0].foto_v });
+    res.json(rows[0]);
   });
 
   api.delete('/eu/foto', async (req, res) => {
     await transacao(pool, async (c) => {
       await c.query('delete from fotos_perfil where usuario_id = $1', [req.eu.id]);
-      await c.query('update usuarios set foto_em = null where id = $1', [req.eu.id]);
+      await c.query('update usuarios set foto_em = null, avatar_rato = null, avatar_cor = null where id = $1', [req.eu.id]);
     });
     res.json({ ok: true });
   });
@@ -958,15 +960,21 @@ function criarApp(pool, { correio = criarCorreio() } = {}) {
   api.put('/grupos/:id/icone', async (req, res) => {
     const id = inteiro(req.params.id);
     await exigirDono(req.eu, id);
-    const emoji = String(req.body.emoji || '').trim();
-    const segs = [...new Intl.Segmenter('pt', { granularity: 'grapheme' }).segment(emoji)];
-    if (segs.length !== 1 || emoji.length > 16 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(emoji)) {
-      throw new Erro(400, 'Escolha um emoji (só um).');
-    }
     const cor = CORES_ICONE.includes(req.body.cor) ? req.body.cor : 'roxo';
+    let emoji = null, rato = null;
+    if (req.body.rato) {
+      if (!RATOS.includes(req.body.rato)) throw new Erro(400, 'Escolha um dos ratinhos.');
+      rato = req.body.rato;
+    } else {
+      emoji = String(req.body.emoji || '').trim();
+      const segs = [...new Intl.Segmenter('pt', { granularity: 'grapheme' }).segment(emoji)];
+      if (segs.length !== 1 || emoji.length > 16 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(emoji)) {
+        throw new Erro(400, 'Escolha um emoji (só um).');
+      }
+    }
     await pool.query(
-      `update grupos set icone_emoji = $2, icone_cor = $3, icone = null, icone_mime = null, icone_em = clock_timestamp() where id = $1`,
-      [id, emoji, cor]);
+      `update grupos set icone_emoji = $2, icone_rato = $3, icone_cor = $4, icone = null, icone_mime = null, icone_em = clock_timestamp() where id = $1`,
+      [id, emoji, rato, cor]);
     res.json({ ok: true });
   });
 
@@ -982,7 +990,7 @@ function criarApp(pool, { correio = criarCorreio() } = {}) {
     const mime = tipoDaImagem(req.file.buffer);
     if (!mime) throw new Erro(400, 'A foto precisa ser uma imagem JPG, PNG ou WEBP.');
     await pool.query(
-      `update grupos set icone = $2, icone_mime = $3, icone_emoji = null, icone_cor = null, icone_em = clock_timestamp() where id = $1`,
+      `update grupos set icone = $2, icone_mime = $3, icone_emoji = null, icone_rato = null, icone_cor = null, icone_em = clock_timestamp() where id = $1`,
       [id, req.file.buffer, mime]);
     res.json({ ok: true });
   });
@@ -990,7 +998,7 @@ function criarApp(pool, { correio = criarCorreio() } = {}) {
   api.delete('/grupos/:id/icone', async (req, res) => {
     const id = inteiro(req.params.id);
     await exigirDono(req.eu, id);
-    await pool.query(`update grupos set icone = null, icone_mime = null, icone_emoji = null, icone_cor = null, icone_em = null where id = $1`, [id]);
+    await pool.query(`update grupos set icone = null, icone_mime = null, icone_emoji = null, icone_rato = null, icone_cor = null, icone_em = null where id = $1`, [id]);
     res.json({ ok: true });
   });
 
@@ -1003,6 +1011,16 @@ function criarApp(pool, { correio = criarCorreio() } = {}) {
     res.setHeader('Cache-Control', 'private, max-age=31536000');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(rows[0].icone);
+  });
+
+  api.put('/eu/avatar', async (req, res) => {
+    if (!RATOS.includes(req.body.rato)) throw new Erro(400, 'Escolha um dos ratinhos.');
+    const cor = CORES_ICONE.includes(req.body.cor) ? req.body.cor : 'roxo';
+    await transacao(pool, async (c) => {
+      await c.query('delete from fotos_perfil where usuario_id = $1', [req.eu.id]);
+      await c.query('update usuarios set foto_em = null, avatar_rato = $2, avatar_cor = $3 where id = $1', [req.eu.id, req.body.rato, cor]);
+    });
+    res.json({ foto_v: null, avatar_rato: req.body.rato, avatar_cor: cor });
   });
 
   api.get('/usuarios/:id/foto', async (req, res) => {

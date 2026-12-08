@@ -1,5 +1,5 @@
 /* Study Rats: funcionamento como aplicativo (PWA). */
-const CACHE = 'study-rats-v18';
+const CACHE = 'study-rats-v19';
 const BASE = ['/', '/app.css', '/app.js', '/manifest.webmanifest', '/icones/icone-192.png', '/icones/icone.svg', '/fontes/outfit-300.woff2', '/fontes/outfit-400.woff2', '/fontes/outfit-500.woff2', '/fontes/outfit-600.woff2'];
 
 self.addEventListener('install', (ev) => {

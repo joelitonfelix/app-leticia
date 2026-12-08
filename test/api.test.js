@@ -683,3 +683,41 @@ test('ícone do desafio: emoji e cor, foto, voltar ao padrão; só o dono troca'
   assert.equal(g.icone_emoji, null);
   assert.equal((await ana.get(`/api/grupos/${G}/icone`)).status, 404);
 });
+
+test('ratinhos: ícone do desafio e avatar de quem não usa foto', async () => {
+  assert.equal((await leticia.put(`/api/grupos/${G}/icone`, { rato: 'inventado' })).status, 400);
+  assert.equal((await leticia.put(`/api/grupos/${G}/icone`, { rato: 'dancante', cor: 'rosa' })).status, 200);
+  let g = (await ana.get(`/api/grupos/${G}`)).dados;
+  assert.equal(g.icone_rato, 'dancante');
+  assert.equal(g.icone_emoji, null);
+  assert.equal((await leticia.put(`/api/grupos/${G}/icone`, { emoji: '📚' })).status, 200);
+  g = (await ana.get(`/api/grupos/${G}`)).dados;
+  assert.equal(g.icone_rato, null);
+  assert.equal(g.icone_emoji, '📚');
+
+  // Avatar: o ratinho tira a foto; a foto tira o ratinho; tirar volta às iniciais.
+  assert.equal((await ana.put('/api/eu/avatar', { rato: 'xyz' })).status, 400);
+  let r = await ana.put('/api/eu/avatar', { rato: 'cafe', cor: 'laranja' });
+  assert.equal(r.status, 200);
+  let eu = (await ana.get('/api/eu')).dados.eu;
+  assert.equal(eu.avatar_rato, 'cafe');
+  assert.equal(eu.foto_v, null);
+  const membro = (await leticia.get(`/api/grupos/${G}`)).dados.membros.find((m) => m.id === eu.id);
+  assert.equal(membro.avatar_rato, 'cafe');
+  assert.equal(membro.avatar_cor, 'laranja');
+  const f = new FormData();
+  f.append('foto', new Blob([JPEG], { type: 'image/jpeg' }), 'perfil.jpg');
+  r = await ana.put('/api/eu/foto', f);
+  assert.equal(r.status, 200);
+  assert.equal(r.dados.avatar_rato, null);
+  assert.ok(r.dados.foto_v);
+  await ana.put('/api/eu/avatar', { rato: 'feliz' });
+  assert.equal((await ana.del('/api/eu/foto')).status, 200);
+  eu = (await ana.get('/api/eu')).dados.eu;
+  assert.equal(eu.avatar_rato, null);
+  assert.equal(eu.foto_v, null);
+  // Os desenhos são arquivos do site.
+  const svg = await fetch(`${base}/ratos/feliz.svg`);
+  assert.equal(svg.status, 200);
+  assert.match(svg.headers.get('content-type'), /svg/);
+});

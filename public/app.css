@@ -716,3 +716,14 @@ a.marca { color: var(--texto); text-decoration: none; }
 .grade-cor { display: flex; flex-wrap: wrap; gap: .55rem; }
 .grade-cor label span { display: block; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
 .grade-cor input:checked + span { border-color: #fff; box-shadow: 0 0 0 2px var(--roxo); }
+
+/* ---------- ratinhos ---------- */
+.rato-img { width: 86%; height: 86%; display: block; }
+.avatar-rato { padding: 0; overflow: hidden; border-color: transparent; }
+.ico-desafio-rato { padding: 0; }
+.grade-rato label span { height: 58px; padding: 4px; }
+.grade-rato label span .rato-img { width: 100%; height: 100%; }
+.grade-rato { margin-bottom: .2rem; }
+.perfil-ratos { margin-top: 1.6rem; }
+.perfil-ratos .grade-rato { grid-template-columns: repeat(6, 1fr); margin-bottom: 1rem; }
+@media (max-width: 480px) { .perfil-ratos .grade-rato { grid-template-columns: repeat(4, 1fr); } }

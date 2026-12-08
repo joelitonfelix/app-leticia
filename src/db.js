@@ -184,6 +184,11 @@ const MIGRACOES = [
   alter table grupos add column icone_emoji text, add column icone_cor text,
     add column icone bytea, add column icone_mime text, add column icone_em timestamptz;
   `,
+  // 9: ratinhos (ícone do desafio e avatar de quem não usa foto).
+  `
+  alter table grupos add column icone_rato text;
+  alter table usuarios add column avatar_rato text, add column avatar_cor text;
+  `,
 ];
 
 async function migrar(pool) {
