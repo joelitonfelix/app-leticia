@@ -80,6 +80,7 @@ const ICO = {
   grupo: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M17.5 14.2A6.5 6.5 0 0 1 21.5 20"/>'),
   compartilhar: svg('<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M12 3v13M7 8l5-5 5 5"/>'),
   trofeu: svg('<path d="M8 21h8M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3"/>'),
+  engrenagem: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   camera: svg('<path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>'),
 };
 
@@ -99,7 +100,7 @@ const ehDono = (g) => !!g && g.papel === 'dono';
 async function atualizarGrupos() {
   [E.grupos, E.desafios] = await Promise.all([api('GET', '/api/grupos'), api('GET', '/api/desafios')]);
   const nav = $('#nav-desafios');
-  if (nav) nav.innerHTML = paraHtml(blocoMeusDesafios());
+  if (nav) nav.innerHTML = paraHtml(blocoLateral());
 }
 
 // Desafios em andamento e os que vão começar, de todos os meus grupos.
@@ -119,6 +120,16 @@ function blocoMeusDesafios() {
     ${lista.length ? h`<ul>${lista.map((d) => h`<li><a class="nav-desafio" href="${linkDesafio(d)}" ${d.id === atual ? cru('aria-current="page"') : ''}>
       ${ICO.desafio}<span><strong>${d.nome}</strong><small>${d.grupo_nome} · ${quandoDesafio(d)}</small></span></a></li>`)}</ul>`
       : h`<p class="nav-vazio">Nenhum desafio agora. <a href="#/desafios">Ver desafios</a></p>`}`;
+}
+// Barra da esquerda (computador e tablet): meus desafios e meus grupos, com o atalho para criar grupo.
+function blocoLateral() {
+  const aberto = location.hash.match(/^#\/grupo\/(\d+)/);
+  const grupoAberto = aberto ? Number(aberto[1]) : null;
+  return h`${blocoMeusDesafios()}
+    <p class="nav-titulo nav-titulo-grupos">Meus grupos</p>
+    ${E.grupos.length ? h`<ul>${E.grupos.map((g) => h`<li><a class="nav-desafio" href="#/grupo/${g.id}" ${g.id === grupoAberto ? cru('aria-current="page"') : ''}>
+      ${ICO.grupo}<span><strong>${g.nome}</strong><small>${plural(g.membros, 'pessoa', 'pessoas')}${g.papel === 'dono' ? ' · você é dono' : ''}</small></span></a></li>`)}</ul>` : ''}
+    <a class="nav-criar" href="#/grupos">${ICO.nova}<span>Criar grupo</span></a>`;
 }
 const linkConvite = (codigo) => `${location.origin}/#/convite/${codigo}`;
 
@@ -198,7 +209,7 @@ const NAV = [
   { rota: 'mural', rotulo: 'Mural', ico: ICO.mural },
   { rota: 'registrar', rotulo: 'Registrar', rotuloLongo: 'Registrar questões', ico: ICO.nova, destaque: true },
   { rota: 'eu', rotulo: 'Eu', rotuloLongo: 'Meu desempenho', ico: ICO.eu },
-  { rota: 'mais', rotulo: 'Mais', ico: ICO.mais },
+  { rota: 'mais', rotulo: 'Mais', ico: ICO.mais, soCelular: true }, // no computador, o menu abre pelo nome lá embaixo
 ];
 const GRUPO_DA_ROTA = { perfil: 'mais', registro: 'mural', editar: 'mural', usuarios: 'mais', desafios: 'mais', senha: 'mais', instalar: 'mais', grupos: 'mais', grupo: 'mais', convite: 'mais' };
 
@@ -209,11 +220,11 @@ function moldura(rota, { titulo, voltar, conteudo }) {
     <nav class="nav" aria-label="Principal">
       <div class="marca"><span class="marca-selo" aria-hidden="true"></span>Study Rats</div>
       ${NAV.map((n) => h`
-        <a href="#/${n.rota}" class="nav-item ${n.destaque ? 'nav-destaque' : ''}" ${n.rota === ativa ? cru('aria-current="page"') : ''}>
+        <a href="#/${n.rota}" class="nav-item ${n.destaque ? 'nav-destaque' : ''} ${n.soCelular ? 'so-celular' : ''}" ${n.rota === ativa ? cru('aria-current="page"') : ''}>
           ${n.ico}<span class="curto">${n.rotulo}</span><span class="longo">${n.rotuloLongo || n.rotulo}</span>
         </a>`)}
-      <div class="nav-desafios" id="nav-desafios">${blocoMeusDesafios()}</div>
-      <a class="nav-quem" href="#/perfil">${avatar(E.eu, true)}<span>${E.eu.nome}<br><small>${E.perfis[E.eu.perfil]}</small></span></a>
+      <div class="nav-desafios" id="nav-desafios">${blocoLateral()}</div>
+      <a class="nav-quem" href="#/mais" ${ativa === 'mais' ? cru('aria-current="page"') : ''}>${avatar(E.eu, true)}<span>${E.eu.nome}<br><small>Configurações</small></span>${ICO.engrenagem}</a>
     </nav>
     <main id="conteudo" tabindex="-1">
       <header class="topo">
@@ -872,7 +883,7 @@ function recortarQuadrado(img, lado, qualidade) {
 // ---------- Mais ----------
 async function telaMais() {
   const item = (href, titulo, texto) => h`<li><a class="menu-item" href="${href}"><span><strong>${titulo}</strong><br><span class="suave">${texto}</span></span>${ICO.seta}</a></li>`;
-  moldura('mais', { titulo: 'Mais', conteudo: carregando });
+  moldura('mais', { titulo: 'Configurações', conteudo: carregando });
   await atualizarGrupos();
   const ativos = desafiosAtivos();
   pintar(h`

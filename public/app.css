@@ -656,3 +656,16 @@ a.marca { color: var(--texto); text-decoration: none; }
 .escolha-dia-opcoes .ocupado { cursor: not-allowed; }
 .escolha-dia-opcoes .ocupado > span { opacity: .5; border-style: dashed; }
 .escolha-dia .nota { display: block; margin-top: .45rem; }
+
+/* ---------- barra da esquerda: grupos e menu pelo nome ---------- */
+@media (min-width: 880px) {
+  .nav .so-celular { display: none; }
+  .nav-titulo-grupos { margin-top: 1.2rem; }
+  .nav-criar { display: flex; align-items: center; gap: .65rem; margin: .3rem 0 .4rem; padding: .6rem .7rem; border-radius: 16px;
+    color: var(--roxo-medio); text-decoration: none; border: 1px dashed rgba(160, 131, 245, .45); font-size: .92rem; }
+  .nav-criar:hover { background: var(--roxo-fundo); color: var(--texto); }
+  .nav-criar .ico { width: 18px; height: 18px; flex: none; }
+  .nav a.nav-quem > span:not(.avatar) { flex: 1; min-width: 0; line-height: 1.25; }
+  .nav a.nav-quem > .ico { width: 20px; height: 20px; color: var(--suave); flex: none; }
+  .nav a.nav-quem[aria-current="page"] { background: var(--roxo-fundo); box-shadow: inset 0 0 0 1px rgba(133, 56, 253, .5); }
+}
