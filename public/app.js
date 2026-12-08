@@ -529,7 +529,9 @@ async function telaRanking(par) {
     else if (minha.posicao === 1) frase = r.linhas.length > 1 ? 'Você está na liderança. Continue assim!' : 'Você está na frente. Chame os amigos!';
     else {
       const acima = r.linhas.filter((l) => l.questoes > minha.questoes).pop();
-      if (acima) frase = `Faltam ${plural(acima.questoes - minha.questoes + 1, 'questão', 'questões')} para passar ${primeiroNome(acima.nome)}.`;
+      const empatada = r.linhas.find((l) => l.questoes === minha.questoes && l.posicao < minha.posicao);
+      if (empatada) frase = `Empate em questões com ${primeiroNome(empatada.nome)}: no desempate, vale a maior % de acertos.`;
+      else if (acima) frase = `Faltam ${plural(acima.questoes - minha.questoes + 1, 'questão', 'questões')} para passar ${primeiroNome(acima.nome)}.`;
     }
   }
   const noDesafio = r.periodo === 'desafio';

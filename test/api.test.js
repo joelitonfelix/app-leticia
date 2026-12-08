@@ -283,10 +283,17 @@ test('ranking de 7 dias e do desafio', async () => {
   assert.equal(r.status, 400);
 });
 
-test('empate fica na mesma posição', async () => {
+test('empate em questões: desempata a % de acertos', async () => {
+  // Ana e Bruno com 60 questões nos 7 dias. Ana: 30 acertos em 40 (75%). Bruno: 45 em 50 (90%).
   await bruno.post('/api/registros', formRegistro({ dia: somarDias(HOJE, -1), quantidade: 10 }));
-  const r = await ana.get(`/api/ranking?grupo=${G}&periodo=7`);
+  let r = await ana.get(`/api/ranking?grupo=${G}&periodo=7`);
+  assert.deepEqual(r.dados.linhas.map((l) => `${l.nome}:${l.questoes}:${l.posicao}`), ['Letícia:70:1', 'Bruno:60:2', 'Ana:60:3']);
+  // Mesma quantidade e mesma % de acertos: dividem a posição.
+  const id = (await ana.get('/api/registros?usuario=' + (await ana.get('/api/eu')).dados.eu.id)).dados.registros.find((x) => x.dia === HOJE).id;
+  await ana.put(`/api/registros/${id}`, formRegistro({ dia: HOJE, quantidade: 40, acertos: 36 }, { foto: null, miniatura: null }));
+  r = await ana.get(`/api/ranking?grupo=${G}&periodo=7`);
   assert.deepEqual(r.dados.linhas.map((l) => `${l.nome}:${l.posicao}`), ['Letícia:1', 'Ana:2', 'Bruno:2']);
+  await ana.put(`/api/registros/${id}`, formRegistro({ dia: HOJE, quantidade: 40, acertos: 30 }, { foto: null, miniatura: null }));
 });
 
 test('grupos: convite, cadastro, vários grupos e privacidade', async () => {

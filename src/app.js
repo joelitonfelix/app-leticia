@@ -552,13 +552,17 @@ function criarApp(pool) {
          left join registros r on r.usuario_id = u.id and r.dia between $1 and $2
         where m.grupo_id = $4 and u.ativo
         group by u.id, u.nome, u.foto_em
-        order by questoes desc, dias desc, lower(u.nome)`,
+        order by questoes desc,
+                 (sum(r.acertos)::float / nullif(sum(r.quantidade) filter (where r.acertos is not null), 0)) desc nulls last,
+                 dias desc, lower(u.nome)`,
       [de, ate, h, grupo],
     );
-    // Posição com empate: quem tem a mesma quantidade fica na mesma posição.
+    // Desempate: com a mesma quantidade de questões, fica na frente quem tem a maior % de acertos
+    // (quem não informou acertos fica atrás). Só divide a posição quem empata nas duas coisas.
     let pos = 0, anterior = null;
     rows.forEach((r, i) => {
-      if (r.questoes !== anterior) { pos = i + 1; anterior = r.questoes; }
+      const chave = `${r.questoes}|${r.base_acertos ? r.acertos / r.base_acertos : ''}`;
+      if (chave !== anterior) { pos = i + 1; anterior = chave; }
       r.posicao = pos;
     });
     const total = rows.reduce((s, r) => s + r.questoes, 0);

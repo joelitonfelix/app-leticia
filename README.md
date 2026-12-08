@@ -11,7 +11,8 @@ questões fez, com uma foto para comprovar, e o ranking mostra quem fez mais em 
   Uma pessoa pode estar em vários desafios ao mesmo tempo, e as questões que ela registra contam em todos.
   (No código e no banco, o desafio continua se chamando "grupo".)
 - **Ranking** com duas abas (Desafio e 7 dias), medalhas, dias estudados, % de acertos, quanto falta para passar
-  quem está na frente e o quanto cada um já cumpriu da meta. Quando o desafio acaba, abre com o **pódio**.
+  quem está na frente e o quanto cada um já cumpriu da meta. Em empate de questões, fica na frente quem tem a
+  maior % de acertos. Quando o desafio acaba, abre com o **pódio**.
 - **Registrar**: um check-in por dia (de hoje ou de ontem), com quantidade de questões, acertos (opcional),
   observação, **foto obrigatória** e uma segunda foto opcional. As fotos são reduzidas no próprio celular.
 - **Mural**: feed compacto dos check-ins do desafio, separado por dia, com a foto pequena ao lado e curtidas.
