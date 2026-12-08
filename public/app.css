@@ -100,8 +100,7 @@ main#conteudo { padding: 0 1.1rem calc(var(--nav-altura) + 2.6rem + env(safe-are
 .nav-destaque .ico { width: 26px; height: 26px; }
 
 .marca { display: flex; align-items: center; gap: .65rem; font-weight: 500; font-size: 1.1rem; }
-.marca-selo { width: 30px; height: 30px; border-radius: 9px; background: var(--degrade); position: relative; flex: none; box-shadow: 0 0 14px rgba(133, 56, 253, .5); }
-.marca-selo::after { content: ""; position: absolute; left: 12px; bottom: 7px; width: 6px; height: 15px; border-radius: 2px; background: #fff; box-shadow: -8px 5px 0 -1px rgba(255, 255, 255, .8), 8px 7px 0 -1px rgba(255, 255, 255, .8); }
+.marca-selo { width: 30px; height: 30px; border-radius: 9px; background: url("/icones/icone.svg") center / cover; flex: none; box-shadow: 0 0 14px rgba(133, 56, 253, .5); }
 .marca-grande { font-size: 1.35rem; margin-bottom: 1.8rem; }
 
 @media (min-width: 880px) {
