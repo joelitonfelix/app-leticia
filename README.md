@@ -33,7 +33,9 @@ Ninguém vê fotos, registros ou o desempenho de quem não está em nenhum grupo
 
 - Login por nome de usuário e senha (mínimo de 8 caracteres).
 - No primeiro acesso ao app recém-instalado, a tela pede para criar a administradora e o primeiro grupo.
-- Os amigos criam a própria conta com o código de convite (ou abrindo o link `…/#/convite/CODIGO`).
+- Quem abre o endereço do site vê a página de apresentação e pode **criar a própria conta**, sem precisar da
+  administradora. Depois cria um grupo ou entra no de alguém com o código de convite.
+- Com o link de convite (`…/#/convite/CODIGO`), a pessoa cria a conta e já entra direto no grupo.
 - A administradora também pode criar contas com uma senha provisória; a pessoa é obrigada a trocá-la ao entrar.
 - Cinco senhas erradas seguidas bloqueiam o usuário por 15 minutos.
 - Quem esquecer a senha pede à administradora uma nova senha provisória (Mais, Contas, Nova senha).

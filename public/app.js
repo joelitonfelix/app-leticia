@@ -105,7 +105,7 @@ async function api(metodo, url, corpo) {
     const e = new Error(dados.erro || 'Ocorreu um erro. Tente de novo.');
     e.status = r.status;
     e.codigo = dados.codigo;
-    if (dados.codigo === 'login') { E.eu = null; telaEntrar(); e.silencioso = true; }
+    if (dados.codigo === 'login') { E.eu = null; telaLogin(null); e.silencioso = true; }
     if (dados.codigo === 'trocar_senha') { telaTrocarSenhaObrigatoria(); e.silencioso = true; }
     throw e;
   }
@@ -240,7 +240,7 @@ function campoSenha(nome, rotulo, auto, dica) {
 // ---------- telas de acesso ----------
 function telaSolta(conteudo) {
   $('#app').innerHTML = paraHtml(h`<main class="solta"><div class="solta-caixa">
-    <div class="marca marca-grande"><span class="marca-selo" aria-hidden="true"></span>Study Rats</div>
+    <a class="marca marca-grande" href="#/"><span class="marca-selo" aria-hidden="true"></span>Study Rats</a>
     ${conteudo}</div></main>`);
   const primeiro = $('#app input');
   if (primeiro) primeiro.focus();
@@ -252,57 +252,120 @@ function conviteNoEndereco() {
   return m ? m[1].toUpperCase() : null;
 }
 
-function telaEntrar(soEntrar = false) {
-  document.title = 'Entrar | Study Rats';
-  if (!E.configurado) {
-    telaSolta(h`
-      <h1>Primeiro acesso</h1>
-      <p>Crie a conta da administradora e o primeiro grupo. Depois, é só convidar os amigos com o código do grupo.</p>
-      <form data-form="primeiro-acesso" novalidate>
-        <label class="campo"><span>Seu nome</span><input name="nome" required maxlength="80" autocomplete="name"></label>
-        <label class="campo"><span>Nome de usuário</span><input name="usuario" required maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false"><small>Sem espaços nem acentos. Exemplo: leticia</small></label>
-        ${campoSenha('senha', 'Senha', 'new-password', `No mínimo ${E.senhaMin} caracteres.`)}
-        ${campoSenha('senha2', 'Repita a senha', 'new-password')}
-        <label class="campo"><span>Nome do grupo</span><input name="grupo" required maxlength="60" autocomplete="off" placeholder="Ex.: Amigas do cursinho"></label>
-        <button type="submit" class="botao primario largo">Começar</button>
-      </form>`);
-    return;
-  }
+// Quem não entrou: página inicial (#/), entrar (#/entrar), criar conta (#/criar-conta) ou convite (#/convite/CODIGO).
+function telaEntrar() {
+  if (!E.configurado) { telaPrimeiroAcesso(); return; }
   const convite = conviteNoEndereco();
-  if (convite && !soEntrar) { telaCadastro(convite); return; }
+  if (convite) { telaCadastro(convite); return; }
+  const [caminho, consulta] = location.hash.replace(/^#\/?/, '').split('?');
+  if (caminho === 'criar-conta') { telaCadastro(null); return; }
+  if (caminho === 'entrar') { telaLogin(new URLSearchParams(consulta || '').get('convite')); return; }
+  telaInicio();
+}
+
+function telaPrimeiroAcesso() {
+  document.title = 'Primeiro acesso | Study Rats';
+  telaSolta(h`
+    <h1>Primeiro acesso</h1>
+    <p>Crie a conta da administradora e o primeiro grupo. Depois, é só mandar o link do site para os amigos.</p>
+    <form data-form="primeiro-acesso" novalidate>
+      <label class="campo"><span>Seu nome</span><input name="nome" required maxlength="80" autocomplete="name"></label>
+      <label class="campo"><span>Nome de usuário</span><input name="usuario" required maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false"><small>Sem espaços nem acentos. Exemplo: leticia</small></label>
+      ${campoSenha('senha', 'Senha', 'new-password', `No mínimo ${E.senhaMin} caracteres.`)}
+      ${campoSenha('senha2', 'Repita a senha', 'new-password')}
+      <label class="campo"><span>Nome do grupo</span><input name="grupo" required maxlength="60" autocomplete="off" placeholder="Ex.: Amigas do cursinho"></label>
+      <button type="submit" class="botao primario largo">Começar</button>
+    </form>`);
+}
+
+// Página de apresentação para quem recebeu o link do site.
+function telaInicio() {
+  document.title = 'Study Rats: ranking de questões entre amigos';
+  const passo = (n, titulo, texto) => h`<li><span class="inicio-n">${n}</span><div><strong>${titulo}</strong><p>${texto}</p></div></li>`;
+  const recurso = (ico, titulo, texto) => h`<li>${ico}<div><strong>${titulo}</strong><p>${texto}</p></div></li>`;
+  const demo = (pos, nome, num, largura, eu) => h`
+    <div class="rank ${eu ? 'rank-eu' : ''} ${pos === 1 ? 'rank-lider' : ''}">
+      ${medalha(pos)}${avatar(nome, eu)}
+      <span class="rank-meio"><span class="rank-nome">${nome}${eu ? h` <small>você</small>` : ''}</span>
+        <span class="barra"><span data-largura="${largura}"></span></span></span>
+      <span class="rank-num"><strong>${num}</strong><small>questões</small></span>
+    </div>`;
+  $('#app').innerHTML = paraHtml(h`<main class="inicio">
+    <header class="inicio-topo">
+      <div class="marca"><span class="marca-selo" aria-hidden="true"></span>Study Rats</div>
+      <a class="botao secundario" href="#/entrar">Entrar</a>
+    </header>
+    <section class="inicio-hero">
+      <p class="inicio-selo">Ranking de questões entre amigos</p>
+      <h1>Estude junto. <span class="tom">Compare as questões com os amigos.</span></h1>
+      <p class="inicio-texto">Registre quantas questões você fez, com uma foto para comprovar, e veja quem está na frente nos últimos 7 dias, nos últimos 30 e em cada desafio.</p>
+      <div class="botoes botoes-coluna">
+        <a class="botao primario grande" href="#/criar-conta">Criar minha conta</a>
+        <a class="botao secundario grande" href="#/entrar">Já tenho conta</a>
+      </div>
+    </section>
+    <figure class="inicio-demo" aria-label="Exemplo de ranking">
+      <figcaption>Últimos 7 dias</figcaption>
+      ${demo(1, 'Ana', 312, 100)}${demo(2, 'Letícia', 287, 92, true)}${demo(3, 'Bruno', 190, 61)}
+    </figure>
+    <h2 class="inicio-h2">Como <span class="tom">funciona</span></h2>
+    <ol class="inicio-passos">
+      ${passo(1, 'Crie a sua conta', 'Só nome, usuário e senha. Leva um minuto.')}
+      ${passo(2, 'Monte o seu grupo', 'Crie um grupo e mande o código para os amigos, ou entre no grupo de alguém.')}
+      ${passo(3, 'Registre e compare', 'A cada bloco de questões, tire uma foto e registre. O ranking atualiza na hora.')}
+    </ol>
+    <h2 class="inicio-h2">O que <span class="tom">tem</span></h2>
+    <ul class="inicio-recursos">
+      ${recurso(ICO.ranking, 'Ranking', '7 dias, 30 dias e desafios com data para acabar e meta.')}
+      ${recurso(ICO.mural, 'Mural com fotos', 'Veja os registros dos amigos e curta.')}
+      ${recurso(ICO.fogo, 'Sequência de dias', 'Quantos dias seguidos você estudou, acertos e matérias.')}
+      ${recurso(ICO.grupo, 'Vários grupos', 'Turma do cursinho, amigas da faculdade: as suas questões contam em todos.')}
+    </ul>
+    <section class="inicio-fim">
+      <h2>Bora começar?</h2>
+      <p>É de graça e funciona no navegador. Dá para instalar no celular como aplicativo.</p>
+      <a class="botao claro grande" href="#/criar-conta">Criar minha conta</a>
+    </section>
+  </main>`);
+  $$('[data-largura]', $('#app')).forEach((el) => { el.style.width = `${el.dataset.largura}%`; });
+  window.scrollTo(0, 0);
+}
+
+function telaLogin(convite) {
+  document.title = 'Entrar | Study Rats';
   telaSolta(h`
     <h1>Entrar</h1>
     ${convite ? h`<p>Entre na sua conta para aceitar o convite.</p>` : ''}
-    <form data-form="entrar" novalidate>
+    <form data-form="entrar" ${convite ? cru(`data-convite="${esc(convite)}"`) : ''} novalidate>
       <label class="campo"><span>Usuário</span><input name="usuario" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
       ${campoSenha('senha', 'Senha', 'current-password')}
       <button type="submit" class="botao primario largo">Entrar</button>
     </form>
     <div class="botoes botoes-coluna">
-      <button type="button" class="botao secundario" data-acao="mostrar-cadastro">Recebi um código de convite</button>
+      <a class="botao secundario" href="${convite ? `#/convite/${convite}` : '#/criar-conta'}">Ainda não tenho conta</a>
     </div>
     <p class="nota">Esqueceu a senha? Peça à administradora para criar uma nova.</p>`);
 }
 
-// Criar conta com o código de convite de um grupo.
+// Criar conta. O código de convite é opcional: sem ele, a pessoa cria ou entra num grupo depois.
 function telaCadastro(codigo) {
   document.title = 'Criar conta | Study Rats';
   telaSolta(h`
     <h1>Criar conta</h1>
-    <p id="convite-info">${codigo ? 'Conferindo o convite…' : 'Digite o código que te passaram para entrar no grupo.'}</p>
+    <p id="convite-info">${codigo ? 'Conferindo o convite…' : 'Leva um minuto. Depois você cria um grupo ou entra no grupo dos amigos.'}</p>
     <form data-form="cadastro" novalidate>
-      <label class="campo"><span>Código de convite</span><input name="codigo" required maxlength="9" value="${codigo || ''}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex.: K7M2QX" class="campo-codigo"></label>
       <label class="campo"><span>Seu nome</span><input name="nome" required maxlength="80" autocomplete="name"></label>
       <label class="campo"><span>Nome de usuário</span><input name="usuario" required maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false"><small>Sem espaços nem acentos. É o que você vai digitar para entrar.</small></label>
       ${campoSenha('senha', 'Senha', 'new-password', `No mínimo ${E.senhaMin} caracteres.`)}
       ${campoSenha('senha2', 'Repita a senha', 'new-password')}
-      <button type="submit" class="botao primario largo">Criar conta e entrar no grupo</button>
+      <label class="campo"><span>Código de convite <small>(opcional)</small></span><input name="codigo" maxlength="9" value="${codigo || ''}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex.: K7M2QX" class="campo-codigo"><small>Se um amigo te mandou um código, coloque aqui para entrar direto no grupo dele.</small></label>
+      <button type="submit" class="botao primario largo">${codigo ? 'Criar conta e entrar no grupo' : 'Criar conta'}</button>
     </form>
-    <div class="botoes botoes-coluna"><button type="button" class="botao secundario" data-acao="mostrar-entrar">Já tenho conta</button></div>`);
+    <div class="botoes botoes-coluna"><a class="botao secundario" href="${codigo ? `#/entrar?convite=${codigo}` : '#/entrar'}">Já tenho conta</a></div>
+    ${codigo ? '' : h`<p class="nota"><a href="#/">Voltar para o início</a></p>`}`);
   if (codigo) {
-    $('#app input[name=nome]').focus();
     api('GET', `/api/convite/${encodeURIComponent(codigo)}`)
-      .then((c) => { $('#convite-info').textContent = `Você recebeu um convite para o grupo "${c.nome}" (${plural(c.membros, 'pessoa', 'pessoas')}).`; })
+      .then((c) => { const el = $('#convite-info'); if (el) el.textContent = `Você recebeu um convite para o grupo "${c.nome}" (${plural(c.membros, 'pessoa', 'pessoas')}).`; })
       .catch((e) => { const el = $('#convite-info'); if (el) el.textContent = e.message; });
   }
 }
@@ -888,6 +951,7 @@ const lerDesafio = (form) => ({ nome: form.nome.value, inicio: form.inicio.value
 const FORMS = {
   async entrar(form) {
     await api('POST', '/api/entrar', { usuario: form.usuario.value, senha: form.senha.value });
+    location.hash = form.dataset.convite ? `#/convite/${form.dataset.convite}` : '#/ranking';
     await iniciarSessao();
   },
   async 'primeiro-acesso'(form) {
@@ -901,10 +965,10 @@ const FORMS = {
   async cadastro(form) {
     senhasIguais(form, 'senha', 'senha2');
     const r = await api('POST', '/api/cadastro', { codigo: form.codigo.value, nome: form.nome.value, usuario: form.usuario.value, senha: form.senha.value });
-    escolherGrupo(r.grupo);
-    location.hash = '#/ranking';
+    if (r.grupo) escolherGrupo(r.grupo);
+    location.hash = r.grupo ? '#/ranking' : '#/grupos';
     await iniciarSessao();
-    aviso('Conta criada. Bons estudos!');
+    aviso(r.grupo ? 'Conta criada. Bons estudos!' : 'Conta criada! Agora crie um grupo ou entre com o código de um amigo.');
   },
   async 'entrar-grupo'(form) {
     await entrarNoGrupo(form.codigo.value);
@@ -1039,12 +1103,10 @@ const ACOES = {
   async sair() {
     await api('POST', '/api/sair', {});
     E.eu = null;
-    location.hash = '';
+    location.hash = '#/';
     await iniciarSessao();
   },
   async 'tentar-de-novo'() { await iniciarSessao(); },
-  'mostrar-cadastro'() { telaCadastro(conviteNoEndereco()); },
-  'mostrar-entrar'() { telaEntrar(true); },
   'escolher-grupo'(el) {
     escolherGrupo(Number(el.dataset.id));
     if (el.dataset.ir) ir(el.dataset.ir); else recarregar();

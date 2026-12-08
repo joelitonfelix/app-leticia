@@ -89,6 +89,11 @@ test('código de convite aceita minúsculas, espaços e hífen', () => {
   assert.equal(normalizarCodigo('ABC230'), null); // 0 não existe nos códigos
 });
 
+test('antes do primeiro acesso ninguém se cadastra sozinho', async () => {
+  const r = await cliente().post('/api/cadastro', { nome: 'Apressado', usuario: 'apressado', senha: 'senha-forte-9' });
+  assert.equal(r.status, 409);
+});
+
 test('primeiro acesso cria a administradora (e o primeiro grupo) uma vez só', async () => {
   let r = await leticia.get('/api/eu');
   assert.equal(r.dados.configurado, false);
@@ -302,6 +307,22 @@ test('grupos: convite, cadastro, vários grupos e privacidade', async () => {
   assert.equal(r.status, 200);
   const { rows } = await pool.query('select count(*)::int as n from grupos where id = $1', [G2]);
   assert.equal(rows[0].n, 0);
+
+  // Cadastro aberto, sem código: a conta nasce sem grupo e não vê nada de ninguém.
+  const eva = cliente();
+  r = await eva.post('/api/cadastro', { codigo: '', nome: 'Eva', usuario: 'eva', senha: 'senha-da-eva-1' });
+  assert.equal(r.status, 200);
+  assert.equal(r.dados.grupo, null);
+  r = await eva.get('/api/eu');
+  assert.deepEqual(r.dados.grupos, []);
+  assert.equal(r.dados.eu.perfil, 'participante');
+  r = await eva.get('/api/registros');
+  assert.deepEqual(r.dados.registros, []);
+  r = await eva.get(`/api/pessoas/${idAna}`);
+  assert.equal(r.status, 404);
+  r = await eva.post('/api/grupos/entrar', { codigo: CODIGO });
+  assert.equal(r.status, 200);
+  await eva.del(`/api/grupos/${G}/membros/${(await eva.get('/api/eu')).dados.eu.id}`);
 
   // Carla sai do Cursinho também (para os testes seguintes contarem só Letícia, Ana e Bruno).
   r = await carla.del(`/api/grupos/${G}/membros/${idCarla}`);

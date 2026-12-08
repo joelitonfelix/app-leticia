@@ -249,26 +249,33 @@ function criarApp(pool) {
     res.json({ codigo, ...rows[0] });
   });
 
-  // Cadastro com código de convite: a pessoa cria a própria conta e já entra no grupo.
+  // Cadastro aberto: qualquer pessoa cria a própria conta. Com um código de convite, já entra no grupo;
+  // sem código, entra depois (criando um grupo ou com o código de alguém).
   api.post('/cadastro', async (req, res) => {
     if (!limiteLogin.permitido(req.ip)) throw new Erro(429, 'Muitas tentativas. Aguarde alguns minutos.');
-    const codigo = normalizarCodigo(req.body.codigo);
+    const comCodigo = String(req.body.codigo || '').trim() !== '';
+    const codigo = comCodigo ? normalizarCodigo(req.body.codigo) : null;
+    if (comCodigo && !codigo) throw new Erro(400, 'Código de convite não encontrado. Confira com quem te convidou.');
     const usuario = auth.normalizarUsuario(req.body.usuario);
     const nome = texto(req.body.nome, { max: 80, obrigatorio: true, nome: 'o nome' });
     const e = auth.validarUsuario(usuario) || auth.validarSenha(req.body.senha, usuario);
     if (e) throw new Erro(400, e);
     const hash = await auth.gerarHash(req.body.senha);
     const r = await transacao(pool, async (c) => {
+      // Enquanto não existe a administradora, a primeira conta é feita pelo primeiro acesso.
+      await c.query('select pg_advisory_xact_lock(828002)');
+      const { rows: tem } = await c.query('select exists(select 1 from usuarios) as tem');
+      if (!tem[0].tem) throw new Erro(409, 'O app ainda não foi configurado.');
       const { rows: gs } = codigo ? await c.query('select id from grupos where codigo = $1', [codigo]) : { rows: [] };
-      if (!gs[0]) throw new Erro(400, 'Código de convite não encontrado. Confira com quem te convidou.');
+      if (codigo && !gs[0]) throw new Erro(400, 'Código de convite não encontrado. Confira com quem te convidou.');
       const u = await c.query(
         `insert into usuarios (usuario, nome, senha_hash, perfil) values ($1,$2,$3,'participante')
          on conflict (usuario) do nothing returning id`,
         [usuario, nome, hash],
       );
       if (!u.rows[0]) throw new Erro(409, 'Já existe alguém com esse nome de usuário. Escolha outro.');
-      await c.query('insert into membros (grupo_id, usuario_id) values ($1,$2)', [gs[0].id, u.rows[0].id]);
-      return { id: u.rows[0].id, grupo: gs[0].id };
+      if (gs[0]) await c.query('insert into membros (grupo_id, usuario_id) values ($1,$2)', [gs[0].id, u.rows[0].id]);
+      return { id: u.rows[0].id, grupo: gs[0] ? gs[0].id : null };
     });
     await auth.criarSessao(pool, req, res, r.id);
     res.json({ ok: true, grupo: r.grupo });
