@@ -1,4 +1,5 @@
 const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const helmet = require('helmet');
 const compression = require('compression');
@@ -14,6 +15,10 @@ const DIAS_PARA_TRAS = 60; // até quantos dias atrás dá para registrar
 const MAX_FOTO = 8 * 1024 * 1024;
 const MAX_MINIATURA = 1024 * 1024;
 const POR_PAGINA = 20;
+const MAX_GRUPOS = 30; // grupos por pessoa
+// Códigos de convite: 6 letras e números, sem os que se confundem (0/O, 1/I/L).
+const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const TAM_CODIGO = 6;
 
 class Erro extends Error {
   constructor(status, mensagem, codigo) {
@@ -85,6 +90,30 @@ function sequencia(diasDesc, h) {
   return n;
 }
 
+function gerarCodigo() {
+  let c = '';
+  for (let i = 0; i < TAM_CODIGO; i++) c += ALFABETO[crypto.randomInt(ALFABETO.length)];
+  return c;
+}
+// Aceita o código com espaços, hífen ou letras minúsculas.
+function normalizarCodigo(v) {
+  const c = String(v || '').toUpperCase().replace(/[\s-]/g, '').slice(0, 20);
+  if (c.length !== TAM_CODIGO || [...c].some((x) => !ALFABETO.includes(x))) return null;
+  return c;
+}
+
+// Só aparece para mim o que é meu ou de quem está em algum grupo comigo. $1 é sempre o meu id.
+const VISIVEL = (coluna) => `(${coluna} = $1 or exists(
+  select 1 from membros m1 join membros m2 on m2.grupo_id = m1.grupo_id
+   where m1.usuario_id = $1 and m2.usuario_id = ${coluna}))`;
+
+const SELECT_GRUPOS = `
+  select g.id, g.nome, g.codigo, m.papel,
+         (select count(*) from membros x join usuarios u on u.id = x.usuario_id where x.grupo_id = g.id and u.ativo) as membros
+    from membros m join grupos g on g.id = m.grupo_id
+   where m.usuario_id = $1
+   order by lower(g.nome), g.id`;
+
 const SELECT_REGISTRO = `
   select r.id, r.usuario_id, u.nome, r.dia, r.quantidade, r.acertos, r.materia, r.observacao,
          r.criado_em, r.atualizado_em,
@@ -155,33 +184,94 @@ function criarApp(pool) {
   api.get('/eu', async (req, res) => {
     const eu = await auth.usuarioDaSessao(pool, req, res);
     let configurado = true;
+    let grupos = [];
     if (!eu) {
       const { rows } = await pool.query('select exists(select 1 from usuarios) as tem');
       configurado = rows[0].tem;
+    } else {
+      grupos = (await pool.query(SELECT_GRUPOS, [eu.id])).rows;
     }
-    res.json({ configurado, eu, hoje: hoje(), senhaMin: auth.SENHA_MIN, perfis: PERFIS, diasParaTras: DIAS_PARA_TRAS, maxQuestoes: MAX_QUESTOES });
+    res.json({ configurado, eu, grupos, hoje: hoje(), senhaMin: auth.SENHA_MIN, perfis: PERFIS, diasParaTras: DIAS_PARA_TRAS, maxQuestoes: MAX_QUESTOES });
   });
+
+  // Cria um grupo com um código de convite novo e põe a pessoa como dona.
+  async function criarGrupo(c, nome, donoId) {
+    for (let tentativa = 0; tentativa < 10; tentativa++) {
+      const codigo = gerarCodigo();
+      const { rows } = await c.query(
+        'insert into grupos (nome, codigo, criado_por) values ($1,$2,$3) on conflict (codigo) do nothing returning id, codigo',
+        [nome, codigo, donoId],
+      );
+      if (rows[0]) {
+        await c.query(`insert into membros (grupo_id, usuario_id, papel) values ($1,$2,'dono')`, [rows[0].id, donoId]);
+        return rows[0];
+      }
+    }
+    throw new Error('Não foi possível gerar um código de convite.');
+  }
+
+  const nomeGrupo = (v, obrigatorio = true) => texto(v, { max: 60, obrigatorio, nome: 'o nome do grupo' });
 
   // Primeiro acesso: cria o administrador. Só funciona enquanto não existir nenhum usuário.
   api.post('/primeiro-acesso', async (req, res) => {
     if (!limiteLogin.permitido(req.ip)) throw new Erro(429, 'Muitas tentativas. Aguarde alguns minutos.');
     const usuario = auth.normalizarUsuario(req.body.usuario);
     const nome = texto(req.body.nome, { max: 80, obrigatorio: true, nome: 'o nome' });
+    const grupo = nomeGrupo(req.body.grupo, false);
     const e = auth.validarUsuario(usuario) || auth.validarSenha(req.body.senha, usuario);
     if (e) throw new Erro(400, e);
     const hash = await auth.gerarHash(req.body.senha);
-    const id = await transacao(pool, async (c) => {
+    const r = await transacao(pool, async (c) => {
       await c.query('select pg_advisory_xact_lock(828002)');
       const { rows } = await c.query('select exists(select 1 from usuarios) as tem');
       if (rows[0].tem) throw new Erro(409, 'O app já foi configurado. Entre com seu usuário e senha.');
-      const r = await c.query(
+      const u = await c.query(
         `insert into usuarios (usuario, nome, senha_hash, perfil) values ($1,$2,$3,'admin') returning id`,
         [usuario, nome, hash],
       );
-      return r.rows[0].id;
+      const id = u.rows[0].id;
+      const g = grupo ? await criarGrupo(c, grupo, id) : null;
+      return { id, grupo: g };
     });
-    await auth.criarSessao(pool, req, res, id);
-    res.json({ ok: true });
+    await auth.criarSessao(pool, req, res, r.id);
+    res.json({ ok: true, grupo: r.grupo });
+  });
+
+  // Convite: mostra o nome do grupo para quem abriu o link (antes de entrar ou criar a conta).
+  const limiteConvite = auth.criarLimitador({ max: 60, janelaMs: 15 * 60000 });
+  api.get('/convite/:codigo', async (req, res) => {
+    if (!limiteConvite.permitido(req.ip)) throw new Erro(429, 'Muitas tentativas. Aguarde alguns minutos.');
+    const codigo = normalizarCodigo(req.params.codigo);
+    const { rows } = codigo ? await pool.query(
+      `select g.nome, (select count(*) from membros m join usuarios u on u.id = m.usuario_id where m.grupo_id = g.id and u.ativo) as membros
+         from grupos g where g.codigo = $1`, [codigo]) : { rows: [] };
+    if (!rows[0]) throw new Erro(404, 'Código de convite não encontrado. Confira com quem te convidou.');
+    res.json({ codigo, ...rows[0] });
+  });
+
+  // Cadastro com código de convite: a pessoa cria a própria conta e já entra no grupo.
+  api.post('/cadastro', async (req, res) => {
+    if (!limiteLogin.permitido(req.ip)) throw new Erro(429, 'Muitas tentativas. Aguarde alguns minutos.');
+    const codigo = normalizarCodigo(req.body.codigo);
+    const usuario = auth.normalizarUsuario(req.body.usuario);
+    const nome = texto(req.body.nome, { max: 80, obrigatorio: true, nome: 'o nome' });
+    const e = auth.validarUsuario(usuario) || auth.validarSenha(req.body.senha, usuario);
+    if (e) throw new Erro(400, e);
+    const hash = await auth.gerarHash(req.body.senha);
+    const r = await transacao(pool, async (c) => {
+      const { rows: gs } = codigo ? await c.query('select id from grupos where codigo = $1', [codigo]) : { rows: [] };
+      if (!gs[0]) throw new Erro(400, 'Código de convite não encontrado. Confira com quem te convidou.');
+      const u = await c.query(
+        `insert into usuarios (usuario, nome, senha_hash, perfil) values ($1,$2,$3,'participante')
+         on conflict (usuario) do nothing returning id`,
+        [usuario, nome, hash],
+      );
+      if (!u.rows[0]) throw new Erro(409, 'Já existe alguém com esse nome de usuário. Escolha outro.');
+      await c.query('insert into membros (grupo_id, usuario_id) values ($1,$2)', [gs[0].id, u.rows[0].id]);
+      return { id: u.rows[0].id, grupo: gs[0].id };
+    });
+    await auth.criarSessao(pool, req, res, r.id);
+    res.json({ ok: true, grupo: r.grupo });
   });
 
   api.post('/entrar', async (req, res) => {
@@ -248,21 +338,165 @@ function criarApp(pool) {
     res.json({ ok: true });
   });
 
+  // ---------- grupos ----------
+  // Devolve o meu papel no grupo ('dono' ou 'membro'). Quem não é do grupo nem fica sabendo que ele existe.
+  async function exigirMembro(eu, grupoId, db = pool) {
+    const { rows } = await db.query('select papel from membros where grupo_id = $1 and usuario_id = $2', [grupoId, eu.id]);
+    if (!rows[0]) throw new Erro(404, 'Grupo não encontrado. Você pode ter saído dele.');
+    return rows[0].papel;
+  }
+  async function exigirDono(eu, grupoId, db = pool) {
+    if ((await exigirMembro(eu, grupoId, db)) !== 'dono') throw new Erro(403, 'Só quem é dono do grupo pode fazer isso.');
+  }
+
+  async function quantosGrupos(db, uid) {
+    const { rows } = await db.query('select count(*) as n from membros where usuario_id = $1', [uid]);
+    return rows[0].n;
+  }
+
+  api.get('/grupos', async (req, res) => {
+    res.json((await pool.query(SELECT_GRUPOS, [req.eu.id])).rows);
+  });
+
+  api.post('/grupos', async (req, res) => {
+    const nome = nomeGrupo(req.body.nome);
+    const g = await transacao(pool, async (c) => {
+      if ((await quantosGrupos(c, req.eu.id)) >= MAX_GRUPOS) throw new Erro(409, `Dá para participar de até ${MAX_GRUPOS} grupos.`);
+      return criarGrupo(c, nome, req.eu.id);
+    });
+    res.json(g);
+  });
+
+  api.post('/grupos/entrar', async (req, res) => {
+    if (!limiteConvite.permitido(req.ip)) throw new Erro(429, 'Muitas tentativas. Aguarde alguns minutos.');
+    const codigo = normalizarCodigo(req.body.codigo);
+    const r = await transacao(pool, async (c) => {
+      const { rows } = codigo ? await c.query('select id, nome from grupos where codigo = $1', [codigo]) : { rows: [] };
+      if (!rows[0]) throw new Erro(404, 'Código de convite não encontrado. Confira com quem te convidou.');
+      const ja = await c.query('select 1 from membros where grupo_id = $1 and usuario_id = $2', [rows[0].id, req.eu.id]);
+      if (ja.rows[0]) return { id: rows[0].id, nome: rows[0].nome, ja: true };
+      if ((await quantosGrupos(c, req.eu.id)) >= MAX_GRUPOS) throw new Erro(409, `Dá para participar de até ${MAX_GRUPOS} grupos.`);
+      await c.query('insert into membros (grupo_id, usuario_id) values ($1,$2)', [rows[0].id, req.eu.id]);
+      return { id: rows[0].id, nome: rows[0].nome, ja: false };
+    });
+    res.json(r);
+  });
+
+  api.get('/grupos/:id', async (req, res) => {
+    const id = inteiro(req.params.id);
+    const papel = await exigirMembro(req.eu, id);
+    const { rows: g } = await pool.query('select id, nome, codigo, criado_em from grupos where id = $1', [id]);
+    const { rows: membros } = await pool.query(
+      `select u.id, u.nome, m.papel, m.entrou_em
+         from membros m join usuarios u on u.id = m.usuario_id
+        where m.grupo_id = $1 and u.ativo
+        order by (m.papel = 'dono') desc, lower(u.nome)`,
+      [id],
+    );
+    res.json({ ...g[0], papel, membros });
+  });
+
+  api.put('/grupos/:id', async (req, res) => {
+    const id = inteiro(req.params.id);
+    await exigirDono(req.eu, id);
+    await pool.query('update grupos set nome = $2 where id = $1', [id, nomeGrupo(req.body.nome)]);
+    res.json({ ok: true });
+  });
+
+  // Código novo: o antigo para de funcionar (útil se o convite foi parar onde não devia).
+  api.post('/grupos/:id/codigo', async (req, res) => {
+    const id = inteiro(req.params.id);
+    await exigirDono(req.eu, id);
+    for (let tentativa = 0; tentativa < 10; tentativa++) {
+      const codigo = gerarCodigo();
+      const r = await pool.query(
+        'update grupos set codigo = $2 where id = $1 and not exists(select 1 from grupos where codigo = $2) returning codigo',
+        [id, codigo],
+      );
+      if (r.rows[0]) return res.json({ codigo: r.rows[0].codigo });
+    }
+    throw new Error('Não foi possível gerar um código de convite.');
+  });
+
+  api.delete('/grupos/:id', async (req, res) => {
+    const id = inteiro(req.params.id);
+    await exigirDono(req.eu, id);
+    await pool.query('delete from grupos where id = $1', [id]);
+    res.json({ ok: true });
+  });
+
+  // O grupo nunca fica sem dono: se o último dono sai, quem está há mais tempo vira dono.
+  // Se não sobra ninguém, o grupo é apagado.
+  async function arrumarDonos(c, grupoId) {
+    const { rows } = await c.query(
+      `select count(*) filter (where papel = 'dono') as donos, count(*) as todos from membros where grupo_id = $1`, [grupoId]);
+    if (!rows[0].todos) { await c.query('delete from grupos where id = $1', [grupoId]); return; }
+    if (!rows[0].donos) {
+      await c.query(
+        `update membros set papel = 'dono' where grupo_id = $1 and usuario_id = (
+           select m.usuario_id from membros m join usuarios u on u.id = m.usuario_id
+            where m.grupo_id = $1 order by u.ativo desc, m.entrou_em, m.usuario_id limit 1)`,
+        [grupoId],
+      );
+    }
+  }
+
+  // Sair do grupo (o próprio id) ou tirar alguém (só o dono).
+  api.delete('/grupos/:id/membros/:uid', async (req, res) => {
+    const id = inteiro(req.params.id);
+    const uid = inteiro(req.params.uid);
+    await transacao(pool, async (c) => {
+      await c.query('select id from grupos where id = $1 for update', [id]);
+      if (uid === req.eu.id) {
+        await exigirMembro(req.eu, id, c);
+      } else {
+        await exigirDono(req.eu, id, c);
+        const { rows } = await c.query('select papel from membros where grupo_id = $1 and usuario_id = $2', [id, uid]);
+        if (!rows[0]) throw new Erro(404, 'Essa pessoa não está no grupo.');
+      }
+      await c.query('delete from membros where grupo_id = $1 and usuario_id = $2', [id, uid]);
+      await arrumarDonos(c, id);
+    });
+    res.json({ ok: true });
+  });
+
+  // Tornar alguém dono, ou deixar de ser dono (desde que fique outro dono).
+  api.put('/grupos/:id/membros/:uid', async (req, res) => {
+    const id = inteiro(req.params.id);
+    const uid = inteiro(req.params.uid);
+    const papel = req.body.papel;
+    if (papel !== 'dono' && papel !== 'membro') throw new Erro(400, 'Papel inválido.');
+    await transacao(pool, async (c) => {
+      await c.query('select id from grupos where id = $1 for update', [id]);
+      await exigirDono(req.eu, id, c);
+      const r = await c.query('update membros set papel = $3 where grupo_id = $1 and usuario_id = $2', [id, uid, papel]);
+      if (!r.rowCount) throw new Erro(404, 'Essa pessoa não está no grupo.');
+      const { rows } = await c.query(
+        `select count(*) as n from membros m join usuarios u on u.id = m.usuario_id
+          where m.grupo_id = $1 and m.papel = 'dono' and u.ativo`, [id]);
+      if (!rows[0].n) throw new Erro(409, 'O grupo precisa ter pelo menos um dono.');
+    });
+    res.json({ ok: true });
+  });
+
   // ---------- desafios ----------
   async function buscarDesafio(id) {
-    const { rows } = await pool.query('select id, nome, inicio, fim, meta from desafios where id = $1', [id]);
+    const { rows } = await pool.query('select id, grupo_id, nome, inicio, fim, meta from desafios where id = $1', [id]);
     if (!rows[0]) throw new Erro(404, 'Desafio não encontrado.');
     return rows[0];
   }
 
   api.get('/desafios', async (req, res) => {
+    const grupo = inteiro(req.query.grupo);
+    await exigirMembro(req.eu, grupo);
     const h = hoje();
     const { rows } = await pool.query(
-      `select id, nome, inicio, fim, meta,
+      `select id, grupo_id, nome, inicio, fim, meta,
               case when $1 < inicio then 'futuro' when $1 > fim then 'encerrado' else 'andamento' end as situacao
          from desafios
+        where grupo_id = $2
         order by (case when $1 between inicio and fim then 0 when $1 < inicio then 1 else 2 end), fim desc, id desc`,
-      [h],
+      [h, grupo],
     );
     res.json(rows);
   });
@@ -280,33 +514,38 @@ function criarApp(pool) {
     return { nome, inicio, fim, meta };
   }
 
-  api.post('/desafios', soAdmin, async (req, res) => {
+  api.post('/desafios', async (req, res) => {
+    const grupo = inteiro(req.body.grupo_id);
+    await exigirDono(req.eu, grupo);
     const d = lerDesafio(req.body);
     const { rows } = await pool.query(
-      'insert into desafios (nome, inicio, fim, meta, criado_por) values ($1,$2,$3,$4,$5) returning id',
-      [d.nome, d.inicio, d.fim, d.meta, req.eu.id],
+      'insert into desafios (grupo_id, nome, inicio, fim, meta, criado_por) values ($1,$2,$3,$4,$5,$6) returning id',
+      [grupo, d.nome, d.inicio, d.fim, d.meta, req.eu.id],
     );
     res.json({ id: rows[0].id });
   });
 
-  api.put('/desafios/:id', soAdmin, async (req, res) => {
-    const id = inteiro(req.params.id);
+  api.put('/desafios/:id', async (req, res) => {
+    const atual = await buscarDesafio(inteiro(req.params.id));
+    await exigirDono(req.eu, atual.grupo_id);
     const d = lerDesafio(req.body);
-    const r = await pool.query('update desafios set nome=$2, inicio=$3, fim=$4, meta=$5 where id=$1', [id, d.nome, d.inicio, d.fim, d.meta]);
-    if (!r.rowCount) throw new Erro(404, 'Desafio não encontrado.');
+    await pool.query('update desafios set nome=$2, inicio=$3, fim=$4, meta=$5 where id=$1', [atual.id, d.nome, d.inicio, d.fim, d.meta]);
     res.json({ ok: true });
   });
 
-  api.delete('/desafios/:id', soAdmin, async (req, res) => {
-    const id = inteiro(req.params.id);
-    const r = await pool.query('delete from desafios where id = $1', [id]);
-    if (!r.rowCount) throw new Erro(404, 'Desafio não encontrado.');
+  api.delete('/desafios/:id', async (req, res) => {
+    const atual = await buscarDesafio(inteiro(req.params.id));
+    await exigirDono(req.eu, atual.grupo_id);
+    await pool.query('delete from desafios where id = $1', [atual.id]);
     res.json({ ok: true });
   });
 
   // ---------- ranking ----------
-  // periodo: 7 (últimos 7 dias, contando hoje), 30 (últimos 30 dias) ou desafio (com ?desafio=id).
+  // ?grupo=id e periodo: 7 (últimos 7 dias, contando hoje), 30 (últimos 30 dias) ou desafio (com ?desafio=id).
+  // As questões de cada pessoa contam em todos os grupos de que ela participa.
   api.get('/ranking', async (req, res) => {
+    const grupo = inteiro(req.query.grupo);
+    await exigirMembro(req.eu, grupo);
     const h = hoje();
     const periodo = String(req.query.periodo || '7');
     let de, ate, desafio = null;
@@ -315,6 +554,7 @@ function criarApp(pool) {
       de = somarDias(h, -(Number(periodo) - 1));
     } else if (periodo === 'desafio') {
       desafio = await buscarDesafio(inteiro(req.query.desafio));
+      if (desafio.grupo_id !== grupo) throw new Erro(404, 'Desafio não encontrado.');
       de = desafio.inicio;
       ate = desafio.fim;
     } else {
@@ -328,12 +568,13 @@ function criarApp(pool) {
               count(distinct r.dia) as dias,
               count(r.id) as registros,
               coalesce(sum(r.quantidade) filter (where r.dia = $3), 0) as hoje
-         from usuarios u
+         from membros m
+         join usuarios u on u.id = m.usuario_id
          left join registros r on r.usuario_id = u.id and r.dia between $1 and $2
-        where u.ativo
+        where m.grupo_id = $4 and u.ativo
         group by u.id, u.nome
         order by questoes desc, dias desc, lower(u.nome)`,
-      [de, ate, h],
+      [de, ate, h, grupo],
     );
     // Posição com empate: quem tem a mesma quantidade fica na mesma posição.
     let pos = 0, anterior = null;
@@ -342,14 +583,14 @@ function criarApp(pool) {
       r.posicao = pos;
     });
     const total = rows.reduce((s, r) => s + r.questoes, 0);
-    res.json({ periodo, de, ate, hoje: h, desafio, total, linhas: rows });
+    res.json({ grupo, periodo, de, ate, hoje: h, desafio, total, linhas: rows });
   });
 
   // ---------- pessoas ----------
   api.get('/pessoas/:id', async (req, res) => {
     const id = inteiro(req.params.id);
     const h = hoje();
-    const { rows: us } = await pool.query('select id, nome, ativo from usuarios where id = $1', [id]);
+    const { rows: us } = await pool.query(`select u.id, u.nome, u.ativo from usuarios u where u.id = $2 and ${VISIVEL('u.id')}`, [req.eu.id, id]);
     if (!us[0]) throw new Erro(404, 'Pessoa não encontrada.');
     const { rows } = await pool.query(
       `select coalesce(sum(quantidade) filter (where dia = $2), 0) as hoje,
@@ -387,15 +628,22 @@ function criarApp(pool) {
   });
 
   // ---------- registros ----------
-  // Lista do mural: mais recentes primeiro. ?usuario=id filtra uma pessoa; ?antes=id pagina.
+  // Lista do mural: mais recentes primeiro. ?grupo=id mostra os membros do grupo; ?usuario=id filtra uma pessoa;
+  // ?antes=id pagina. Nunca aparece registro de quem não está em nenhum grupo comigo.
   api.get('/registros', async (req, res) => {
-    const filtros = [];
+    const filtros = [VISIVEL('r.usuario_id')];
     const params = [req.eu.id];
+    if (req.query.grupo) {
+      const g = inteiro(req.query.grupo);
+      await exigirMembro(req.eu, g);
+      params.push(g);
+      filtros.push(`r.usuario_id in (select usuario_id from membros where grupo_id = $${params.length})`);
+    }
     if (req.query.usuario) { params.push(inteiro(req.query.usuario)); filtros.push(`r.usuario_id = $${params.length}`); }
     if (req.query.antes) { params.push(inteiro(req.query.antes)); filtros.push(`r.id < $${params.length}`); }
     params.push(POR_PAGINA + 1);
     const { rows } = await pool.query(
-      `${SELECT_REGISTRO} ${filtros.length ? `where ${filtros.join(' and ')}` : ''}
+      `${SELECT_REGISTRO} where ${filtros.join(' and ')}
         order by r.id desc limit $${params.length}`,
       params,
     );
@@ -404,7 +652,7 @@ function criarApp(pool) {
   });
 
   async function buscarRegistro(db, eu, id) {
-    const { rows } = await db.query(`${SELECT_REGISTRO} where r.id = $2`, [eu.id, id]);
+    const { rows } = await db.query(`${SELECT_REGISTRO} where r.id = $2 and ${VISIVEL('r.usuario_id')}`, [eu.id, id]);
     if (!rows[0]) throw new Erro(404, 'Registro não encontrado. Ele pode ter sido excluído.');
     return rows[0];
   }
@@ -412,22 +660,26 @@ function criarApp(pool) {
   api.get('/registros/:id', async (req, res) => {
     const r = await buscarRegistro(pool, req.eu, inteiro(req.params.id));
     const { rows } = await pool.query(
-      `select u.nome from curtidas c join usuarios u on u.id = c.usuario_id where c.registro_id = $1 order by c.em`,
-      [r.id],
+      `select u.nome from curtidas c join usuarios u on u.id = c.usuario_id
+        where c.registro_id = $2 and ${VISIVEL('c.usuario_id')} order by c.em`,
+      [req.eu.id, r.id],
     );
     res.json({ ...r, quem_curtiu: rows.map((x) => x.nome) });
   });
 
-  async function enviarImagem(res, coluna, mime, id) {
-    const { rows } = await pool.query(`select ${coluna} as dados, ${mime} as mime from registros where id = $1`, [id]);
+  async function enviarImagem(req, res, coluna, mime, id) {
+    const { rows } = await pool.query(
+      `select r.${coluna} as dados, r.${mime} as mime from registros r where r.id = $2 and ${VISIVEL('r.usuario_id')}`,
+      [req.eu.id, id],
+    );
     if (!rows[0]) throw new Erro(404, 'Foto não encontrada.');
     res.setHeader('Content-Type', rows[0].mime);
     res.setHeader('Cache-Control', 'private, max-age=604800');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(rows[0].dados);
   }
-  api.get('/registros/:id/foto', (req, res) => enviarImagem(res, 'foto', 'foto_mime', inteiro(req.params.id)));
-  api.get('/registros/:id/miniatura', (req, res) => enviarImagem(res, 'miniatura', 'miniatura_mime', inteiro(req.params.id)));
+  api.get('/registros/:id/foto', (req, res) => enviarImagem(req, res, 'foto', 'foto_mime', inteiro(req.params.id)));
+  api.get('/registros/:id/miniatura', (req, res) => enviarImagem(req, res, 'miniatura', 'miniatura_mime', inteiro(req.params.id)));
 
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -538,12 +790,18 @@ function criarApp(pool) {
     if (e) throw new Erro(400, e);
     const existe = await pool.query('select 1 from usuarios where usuario = $1', [usuario]);
     if (existe.rows[0]) throw new Erro(409, 'Já existe alguém com esse nome de usuário.');
+    const grupo = req.body.grupo_id ? inteiro(req.body.grupo_id) : null;
+    if (grupo) await exigirMembro(req.eu, grupo);
     const hash = await auth.gerarHash(req.body.senha);
-    const { rows } = await pool.query(
-      `insert into usuarios (usuario, nome, senha_hash, perfil, trocar_senha) values ($1,$2,$3,$4,true) returning id`,
-      [usuario, nome, hash, perfil],
-    );
-    res.json({ id: rows[0].id });
+    const id = await transacao(pool, async (c) => {
+      const { rows } = await c.query(
+        `insert into usuarios (usuario, nome, senha_hash, perfil, trocar_senha) values ($1,$2,$3,$4,true) returning id`,
+        [usuario, nome, hash, perfil],
+      );
+      if (grupo) await c.query('insert into membros (grupo_id, usuario_id) values ($1,$2)', [grupo, rows[0].id]);
+      return rows[0].id;
+    });
+    res.json({ id });
   });
 
   async function garantirOutroAdmin(c, id) {
@@ -614,4 +872,4 @@ function criarApp(pool) {
   return app;
 }
 
-module.exports = { criarApp, Erro, sequencia };
+module.exports = { criarApp, Erro, sequencia, normalizarCodigo };

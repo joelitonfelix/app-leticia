@@ -6,7 +6,7 @@ async function iniciar() {
   await migrar(pool);
   const app = criarApp(pool);
   const porta = Number(process.env.PORT) || 3000;
-  const servidor = app.listen(porta, () => console.log(`App Letícia no ar na porta ${porta}.`));
+  const servidor = app.listen(porta, () => console.log(`Study Rats no ar na porta ${porta}.`));
 
   // Limpa sessões vencidas uma vez por hora.
   const relogio = setInterval(() => {

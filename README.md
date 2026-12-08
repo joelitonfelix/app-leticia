@@ -1,4 +1,4 @@
-# App Letícia
+# Study Rats
 
 Contagem de questões entre amigos, no estilo dos apps de desafio de academia: cada pessoa registra quantas
 questões fez, com uma foto para comprovar, e o ranking mostra quem fez mais nos **últimos 7 dias**, nos
@@ -7,29 +7,36 @@ como aplicativo (PWA).
 
 ## O que tem
 
+- **Grupos**: cada grupo tem os seus membros, o seu ranking, o seu mural e os seus desafios. Uma pessoa pode
+  estar em vários grupos ao mesmo tempo, e as questões que ela registra contam em todos eles. Quem cria o grupo
+  recebe um **código de convite** (ou um link) para mandar aos amigos.
 - **Ranking** com três abas (7 dias, 30 dias e desafio), medalhas, dias estudados, % de acertos e quanto falta
   para passar quem está na frente. Em desafio com meta, mostra o quanto cada um já cumpriu.
 - **Registrar**: quantidade de questões, acertos (opcional), matéria (opcional), dia, observação e **foto
   obrigatória**. A foto é reduzida no próprio celular antes de enviar.
-- **Mural**: os registros de todo mundo com a foto, e curtidas.
+- **Mural**: os registros das pessoas do grupo com a foto, e curtidas.
 - **Meu desempenho**: sequência de dias seguidos, totais de hoje, 7 dias, 30 dias e geral, melhor dia,
   aproveitamento e questões por matéria. Dá para ver o desempenho de cada amigo tocando no nome dele.
-- **Desafios**: competições com início, fim e meta opcional, criadas pela administradora.
+- **Desafios**: competições do grupo com início, fim e meta opcional, criadas por quem é dono do grupo.
 
 ## Quem faz o quê
 
 | Perfil | Pode |
 | --- | --- |
-| Participante | Registrar, alterar e excluir os próprios registros; ver ranking, mural e desafios; curtir |
-| Administrador | Tudo acima, mais: cadastrar pessoas, definir senha provisória, criar desafios e excluir registros indevidos |
+| Qualquer pessoa | Criar grupos, entrar em grupos com código, convidar amigos; registrar, alterar e excluir os próprios registros; ver ranking, mural e desafios dos seus grupos; curtir |
+| Dono do grupo | No grupo dele: criar desafios, mudar o nome, gerar um código novo, tirar pessoas, passar a posse e excluir o grupo |
+| Administrador (do app) | Cuidar das contas: criar contas, definir senha provisória, desativar pessoas e excluir registros indevidos |
+
+Ninguém vê fotos, registros ou o desempenho de quem não está em nenhum grupo com ela.
 
 ## Acesso
 
 - Login por nome de usuário e senha (mínimo de 8 caracteres).
-- No primeiro acesso ao app recém-instalado, a tela pede para criar a administradora.
-- A administradora cadastra os amigos com uma senha provisória; cada um é obrigado a criar a própria senha ao entrar.
+- No primeiro acesso ao app recém-instalado, a tela pede para criar a administradora e o primeiro grupo.
+- Os amigos criam a própria conta com o código de convite (ou abrindo o link `…/#/convite/CODIGO`).
+- A administradora também pode criar contas com uma senha provisória; a pessoa é obrigada a trocá-la ao entrar.
 - Cinco senhas erradas seguidas bloqueiam o usuário por 15 minutos.
-- Quem esquecer a senha pede à administradora uma nova senha provisória (Mais, Participantes, Nova senha).
+- Quem esquecer a senha pede à administradora uma nova senha provisória (Mais, Contas, Nova senha).
 - Só dá para registrar questões de hoje ou dos últimos 60 dias.
 
 ## Como roda
@@ -65,4 +72,4 @@ O banco indicado em `DATABASE_URL_TESTE` é apagado e recriado a cada execução
 ## Cópia de segurança
 
 Todos os dados, inclusive as fotos, estão no Postgres. Para copiar:
-`pg_dump "$DATABASE_URL" > app-leticia.sql`. Na Railway, vale ligar os backups do banco.
+`pg_dump "$DATABASE_URL" > study-rats.sql`. Na Railway, vale ligar os backups do banco.

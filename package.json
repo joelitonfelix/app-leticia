@@ -1,7 +1,7 @@
 {
-  "name": "app-leticia",
+  "name": "study-rats",
   "version": "1.0.0",
-  "description": "App Letícia: contagem de questões e ranking com os amigos",
+  "description": "Study Rats: contagem de questões e ranking com os amigos",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

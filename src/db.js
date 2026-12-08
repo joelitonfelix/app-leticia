@@ -72,6 +72,43 @@ const MIGRACOES = [
     primary key (registro_id, usuario_id)
   );
   `,
+  // Grupos: cada grupo tem os seus membros, o seu ranking, o seu mural e os seus desafios.
+  // Quem já usava o app vai para um "Grupo principal"; os desafios que existiam ficam nele.
+  `
+  create table grupos (
+    id serial primary key,
+    nome text not null,
+    codigo text not null unique,
+    criado_por int references usuarios(id) on delete set null,
+    criado_em timestamptz not null default now()
+  );
+  create table membros (
+    grupo_id int not null references grupos(id) on delete cascade,
+    usuario_id int not null references usuarios(id) on delete cascade,
+    papel text not null default 'membro' check (papel in ('dono','membro')),
+    entrou_em timestamptz not null default now(),
+    primary key (grupo_id, usuario_id)
+  );
+  create index membros_usuario on membros(usuario_id);
+  alter table desafios add column grupo_id int references grupos(id) on delete cascade;
+  do $$
+  declare g int; c text := '';
+  begin
+    if exists(select 1 from usuarios) then
+      for i in 1..6 loop
+        c := c || substr('ABCDEFGHJKMNPQRSTUVWXYZ23456789', 1 + floor(random() * 31)::int, 1);
+      end loop;
+      insert into grupos (nome, codigo, criado_por)
+        values ('Grupo principal', c, (select min(id) from usuarios where perfil = 'admin'))
+        returning id into g;
+      insert into membros (grupo_id, usuario_id, papel)
+        select g, id, case when perfil = 'admin' then 'dono' else 'membro' end from usuarios;
+      update desafios set grupo_id = g;
+    end if;
+  end $$;
+  alter table desafios alter column grupo_id set not null;
+  create index desafios_grupo on desafios(grupo_id);
+  `,
 ];
 
 async function migrar(pool) {

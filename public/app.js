@@ -1,4 +1,4 @@
-/* App Letícia — interface. Sem bibliotecas externas. */
+/* Study Rats — interface. Sem bibliotecas externas. */
 'use strict';
 
 // ---------- utilidades ----------
@@ -74,12 +74,25 @@ const ICO = {
   fogo: svg('<path d="M12 22c4.4 0 7-3 7-7 0-4.5-3.5-7-4-11-2.5 2-4 4.5-4 7-1-1-1.5-2-1.5-3.5C7 9.5 5 12 5 15c0 4 2.6 7 7 7z"/>'),
   desafio: svg('<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>'),
   grafico: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
+  grupo: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M17.5 14.2A6.5 6.5 0 0 1 21.5 20"/>'),
+  compartilhar: svg('<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M12 3v13M7 8l5-5 5 5"/>'),
   camera: svg('<path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>'),
 };
 
 // ---------- estado e API ----------
-const E = { eu: null, hoje: null, perfis: {}, senhaMin: 8, diasParaTras: 60, maxQuestoes: 2000, configurado: true };
+const E = { eu: null, grupos: [], hoje: null, perfis: {}, senhaMin: 8, diasParaTras: 60, maxQuestoes: 2000, configurado: true };
 const ehAdmin = () => E.eu && E.eu.perfil === 'admin';
+
+// ---------- grupos ----------
+// O grupo escolhido fica guardado no aparelho; se a pessoa saiu dele, vale o primeiro da lista.
+function grupoAtual() {
+  const id = Number(localStorage.getItem('grupo'));
+  return E.grupos.find((g) => g.id === id) || E.grupos[0] || null;
+}
+const escolherGrupo = (id) => localStorage.setItem('grupo', String(id));
+const ehDono = (g) => !!g && g.papel === 'dono';
+async function atualizarGrupos() { E.grupos = await api('GET', '/api/grupos'); }
+const linkConvite = (codigo) => `${location.origin}/#/convite/${codigo}`;
 
 async function api(metodo, url, corpo) {
   const opt = { method: metodo, headers: { 'X-CSRF': '1' }, credentials: 'same-origin' };
@@ -159,14 +172,14 @@ const NAV = [
   { rota: 'eu', rotulo: 'Eu', rotuloLongo: 'Meu desempenho', ico: ICO.eu },
   { rota: 'mais', rotulo: 'Mais', ico: ICO.mais },
 ];
-const GRUPO_DA_ROTA = { registro: 'mural', editar: 'mural', usuarios: 'mais', desafios: 'mais', senha: 'mais', instalar: 'mais' };
+const GRUPO_DA_ROTA = { registro: 'mural', editar: 'mural', usuarios: 'mais', desafios: 'mais', senha: 'mais', instalar: 'mais', grupos: 'mais', grupo: 'mais', convite: 'mais' };
 
 function moldura(rota, { titulo, voltar, conteudo }) {
   const ativa = GRUPO_DA_ROTA[rota] || rota;
   $('#app').innerHTML = paraHtml(h`
     <a class="pular" href="#conteudo">Ir para o conteúdo</a>
     <nav class="nav" aria-label="Principal">
-      <div class="marca"><span class="marca-selo" aria-hidden="true"></span>App Letícia</div>
+      <div class="marca"><span class="marca-selo" aria-hidden="true"></span>Study Rats</div>
       ${NAV.map((n) => h`
         <a href="#/${n.rota}" class="nav-item ${n.destaque ? 'nav-destaque' : ''}" ${n.rota === ativa ? cru('aria-current="page"') : ''}>
           ${n.ico}<span class="curto">${n.rotulo}</span><span class="longo">${n.rotuloLongo || n.rotulo}</span>
@@ -180,9 +193,24 @@ function moldura(rota, { titulo, voltar, conteudo }) {
       </header>
       <div id="tela">${conteudo}</div>
     </main>`);
-  document.title = `${titulo} | App Letícia`;
+  document.title = `${titulo} | Study Rats`;
   window.scrollTo(0, 0);
 }
+
+// Fileira de grupos no alto do ranking, do mural e dos desafios: toca para trocar de grupo.
+function trocaGrupo() {
+  const atual = grupoAtual();
+  return h`<div class="grupos-chips" role="group" aria-label="Grupo">
+    ${E.grupos.map((g) => h`<button type="button" class="chip" data-acao="escolher-grupo" data-id="${g.id}" aria-pressed="${g.id === atual.id ? 'true' : 'false'}">${g.nome}</button>`)}
+    <a class="chip chip-mais" href="#/grupos">${ICO.nova}<span>Grupo</span></a>
+  </div>`;
+}
+
+const semGrupo = h`<div class="vazio-grande">
+  <p><strong>Você ainda não está em nenhum grupo.</strong></p>
+  <p>Crie um grupo e convide os amigos com o código, ou entre no grupo de alguém com o código que te passaram.</p>
+  <div class="botoes"><a class="botao primario" href="#/grupos">Criar ou entrar em um grupo</a></div>
+</div>`;
 
 // Vai para outra tela sem deixar a anterior no botão "voltar" do navegador (usado depois de salvar ou excluir).
 function ir(hash) {
@@ -212,39 +240,75 @@ function campoSenha(nome, rotulo, auto, dica) {
 // ---------- telas de acesso ----------
 function telaSolta(conteudo) {
   $('#app').innerHTML = paraHtml(h`<main class="solta"><div class="solta-caixa">
-    <div class="marca marca-grande"><span class="marca-selo" aria-hidden="true"></span>App Letícia</div>
+    <div class="marca marca-grande"><span class="marca-selo" aria-hidden="true"></span>Study Rats</div>
     ${conteudo}</div></main>`);
   const primeiro = $('#app input');
   if (primeiro) primeiro.focus();
 }
 
-function telaEntrar() {
-  document.title = 'Entrar | App Letícia';
+// Código de convite que veio no endereço (#/convite/CODIGO), se houver.
+function conviteNoEndereco() {
+  const m = location.hash.match(/^#\/convite\/([A-Za-z0-9-]{4,12})/);
+  return m ? m[1].toUpperCase() : null;
+}
+
+function telaEntrar(soEntrar = false) {
+  document.title = 'Entrar | Study Rats';
   if (!E.configurado) {
     telaSolta(h`
       <h1>Primeiro acesso</h1>
-      <p>Crie o usuário da administradora. Depois, é ela quem cadastra os amigos.</p>
+      <p>Crie a conta da administradora e o primeiro grupo. Depois, é só convidar os amigos com o código do grupo.</p>
       <form data-form="primeiro-acesso" novalidate>
         <label class="campo"><span>Seu nome</span><input name="nome" required maxlength="80" autocomplete="name"></label>
         <label class="campo"><span>Nome de usuário</span><input name="usuario" required maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false"><small>Sem espaços nem acentos. Exemplo: leticia</small></label>
         ${campoSenha('senha', 'Senha', 'new-password', `No mínimo ${E.senhaMin} caracteres.`)}
         ${campoSenha('senha2', 'Repita a senha', 'new-password')}
-        <button type="submit" class="botao primario largo">Criar administradora</button>
+        <label class="campo"><span>Nome do grupo</span><input name="grupo" required maxlength="60" autocomplete="off" placeholder="Ex.: Amigas do cursinho"></label>
+        <button type="submit" class="botao primario largo">Começar</button>
       </form>`);
     return;
   }
+  const convite = conviteNoEndereco();
+  if (convite && !soEntrar) { telaCadastro(convite); return; }
   telaSolta(h`
     <h1>Entrar</h1>
+    ${convite ? h`<p>Entre na sua conta para aceitar o convite.</p>` : ''}
     <form data-form="entrar" novalidate>
       <label class="campo"><span>Usuário</span><input name="usuario" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
       ${campoSenha('senha', 'Senha', 'current-password')}
       <button type="submit" class="botao primario largo">Entrar</button>
     </form>
+    <div class="botoes botoes-coluna">
+      <button type="button" class="botao secundario" data-acao="mostrar-cadastro">Recebi um código de convite</button>
+    </div>
     <p class="nota">Esqueceu a senha? Peça à administradora para criar uma nova.</p>`);
 }
 
+// Criar conta com o código de convite de um grupo.
+function telaCadastro(codigo) {
+  document.title = 'Criar conta | Study Rats';
+  telaSolta(h`
+    <h1>Criar conta</h1>
+    <p id="convite-info">${codigo ? 'Conferindo o convite…' : 'Digite o código que te passaram para entrar no grupo.'}</p>
+    <form data-form="cadastro" novalidate>
+      <label class="campo"><span>Código de convite</span><input name="codigo" required maxlength="9" value="${codigo || ''}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex.: K7M2QX" class="campo-codigo"></label>
+      <label class="campo"><span>Seu nome</span><input name="nome" required maxlength="80" autocomplete="name"></label>
+      <label class="campo"><span>Nome de usuário</span><input name="usuario" required maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false"><small>Sem espaços nem acentos. É o que você vai digitar para entrar.</small></label>
+      ${campoSenha('senha', 'Senha', 'new-password', `No mínimo ${E.senhaMin} caracteres.`)}
+      ${campoSenha('senha2', 'Repita a senha', 'new-password')}
+      <button type="submit" class="botao primario largo">Criar conta e entrar no grupo</button>
+    </form>
+    <div class="botoes botoes-coluna"><button type="button" class="botao secundario" data-acao="mostrar-entrar">Já tenho conta</button></div>`);
+  if (codigo) {
+    $('#app input[name=nome]').focus();
+    api('GET', `/api/convite/${encodeURIComponent(codigo)}`)
+      .then((c) => { $('#convite-info').textContent = `Você recebeu um convite para o grupo "${c.nome}" (${plural(c.membros, 'pessoa', 'pessoas')}).`; })
+      .catch((e) => { const el = $('#convite-info'); if (el) el.textContent = e.message; });
+  }
+}
+
 function telaTrocarSenhaObrigatoria() {
-  document.title = 'Criar senha | App Letícia';
+  document.title = 'Criar senha | Study Rats';
   telaSolta(h`
     <h1>Crie a sua senha</h1>
     <p>A senha que você recebeu é provisória. Escolha agora uma senha só sua.</p>
@@ -310,11 +374,16 @@ async function telaRanking(par) {
   const periodo = PERIODOS.some((p) => p.id === par.get('periodo')) ? par.get('periodo') : (sessionStorage.getItem('periodo') || '7');
   sessionStorage.setItem('periodo', periodo);
   moldura('ranking', { titulo: 'Ranking', conteudo: carregando });
+  await atualizarGrupos();
+  const g = grupoAtual();
+  if (!g) { pintar(semGrupo); return; }
   let desafios = [];
   let desafioId = null;
   if (periodo === 'desafio') {
-    desafios = await api('GET', '/api/desafios');
-    desafioId = Number(par.get('desafio')) || (desafios[0] && desafios[0].id) || null;
+    desafios = await api('GET', `/api/desafios?grupo=${g.id}`);
+    // O desafio do endereço pode ser de outro grupo (depois de trocar de grupo): aí vale o primeiro deste.
+    const pedido = Number(par.get('desafio'));
+    desafioId = desafios.some((d) => d.id === pedido) ? pedido : ((desafios[0] && desafios[0].id) || null);
   }
   const seletor = h`
     <div class="segmentos" role="group" aria-label="Período do ranking">
@@ -322,17 +391,17 @@ async function telaRanking(par) {
     </div>`;
 
   if (periodo === 'desafio' && !desafioId) {
-    $('#tela').innerHTML = paraHtml(h`${seletor}
+    pintar(h`${trocaGrupo()}${seletor}
       <div class="vazio-grande">
-        <p><strong>Nenhum desafio criado ainda.</strong></p>
+        <p><strong>Nenhum desafio neste grupo ainda.</strong></p>
         <p>Um desafio é uma competição com data de início e fim (por exemplo, "Reta final até a prova").</p>
-        ${ehAdmin() ? h`<div class="botoes"><a class="botao primario" href="#/desafios">Criar desafio</a></div>` : h`<p class="suave">Peça à administradora para criar um.</p>`}
+        ${ehDono(g) ? h`<div class="botoes"><a class="botao primario" href="#/desafios">Criar desafio</a></div>` : h`<p class="suave">Peça a quem é dono do grupo para criar um.</p>`}
       </div>`);
     return;
   }
 
   const q = periodo === 'desafio' ? `periodo=desafio&desafio=${desafioId}` : `periodo=${periodo}`;
-  const r = await api('GET', `/api/ranking?${q}`);
+  const r = await api('GET', `/api/ranking?grupo=${g.id}&${q}`);
   const minha = r.linhas.find((l) => l.usuario_id === E.eu.id);
   const lider = r.linhas[0] ? r.linhas[0].questoes : 0;
   const meta = r.desafio && r.desafio.meta;
@@ -347,6 +416,7 @@ async function telaRanking(par) {
   }
   const rotulo = r.desafio ? `Suas questões em ${r.desafio.nome}` : `Suas questões nos últimos ${r.periodo} dias`;
   pintar(h`
+    ${trocaGrupo()}
     <section class="destaque">
       <div class="destaque-topo">
         ${avatar(E.eu.nome, true, 'avatar-claro')}
@@ -360,7 +430,7 @@ async function telaRanking(par) {
         <a href="#/registrar">${ICO.nova}<span>Registrar</span></a>
         <a href="#/mural">${ICO.mural}<span>Mural</span></a>
         <a href="#/desafios">${ICO.desafio}<span>Desafios</span></a>
-        <a href="#/eu">${ICO.grafico}<span>Desempenho</span></a>
+        <a href="#/grupo/${g.id}">${ICO.grupo}<span>Grupo</span></a>
       </nav>
     </section>
     ${seletor}
@@ -373,7 +443,9 @@ async function telaRanking(par) {
     <div class="secao-topo"><h2>Classificação</h2><span>${fmtNum(r.total)} questões no grupo</span></div>
     <p class="periodo">${textoPeriodo(r)}${meta ? ` · meta de ${fmtNum(meta)} por pessoa` : ''}</p>
     <ol class="ranking">${r.linhas.map((l) => linhaRanking(l, lider, meta))}</ol>
-    ${r.linhas.length < 2 ? h`<p class="nota">O ranking fica mais divertido com os amigos.${ehAdmin() ? h` <a href="#/usuarios">Cadastre-os em Mais, Participantes.</a>` : ''}</p>` : ''}`);
+    ${r.linhas.length < 2 ? h`<div class="vazio-grande"><p><strong>O ranking fica mais divertido com os amigos.</strong></p>
+      <p>Mande o código <strong class="codigo-curto">${g.codigo}</strong> para eles entrarem no grupo.</p>
+      <div class="botoes"><button type="button" class="botao primario" data-acao="convidar" data-codigo="${g.codigo}" data-nome="${g.nome}">${ICO.compartilhar} Convidar amigos</button></div></div>` : ''}`);
 }
 
 // ---------- Mural ----------
@@ -412,15 +484,17 @@ async function carregarRegistros(lista, consulta, opcoes) {
 }
 
 async function telaMural() {
-  moldura('mural', {
-    titulo: 'Mural',
-    conteudo: h`
-      <ul class="posts" id="posts"></ul>
-      <div class="botoes"><button type="button" class="botao secundario" data-acao="mais-registros" data-consulta="" hidden>Ver mais</button></div>`,
-  });
-  const n = await carregarRegistros($('#posts'), '', {});
+  moldura('mural', { titulo: 'Mural', conteudo: carregando });
+  await atualizarGrupos();
+  const g = grupoAtual();
+  if (!g) { pintar(semGrupo); return; }
+  pintar(h`
+    ${trocaGrupo()}
+    <ul class="posts" id="posts"></ul>
+    <div class="botoes"><button type="button" class="botao secundario" data-acao="mais-registros" data-consulta="grupo=${g.id}" hidden>Ver mais</button></div>`);
+  const n = await carregarRegistros($('#posts'), `grupo=${g.id}`, {});
   if (!n) {
-    $('#posts').outerHTML = paraHtml(h`<div class="vazio-grande"><p><strong>Ninguém registrou questões ainda.</strong></p>
+    $('#posts').outerHTML = paraHtml(h`<div class="vazio-grande"><p><strong>Ninguém do grupo registrou questões ainda.</strong></p>
       <p>Seja a primeira pessoa: tire uma foto das questões feitas e registre.</p>
       <div class="botoes"><a class="botao primario" href="#/registrar">Registrar questões</a></div></div>`);
   }
@@ -561,14 +635,15 @@ function telaMais() {
     conteudo: h`
       <p class="quem">Você entrou como <strong>${E.eu.nome}</strong> (${E.perfis[E.eu.perfil]}).</p>
       <ul class="menu">
-        ${item('#/desafios', 'Desafios', ehAdmin() ? 'Criar e organizar as competições' : 'Ver as competições do grupo')}
+        ${item('#/grupos', 'Meus grupos', 'Criar, entrar com código e convidar amigos')}
+        ${item('#/desafios', 'Desafios', 'As competições do grupo')}
         ${item('#/instalar', 'Instalar no celular', 'Deixar o app na tela inicial')}
         ${item('#/senha', 'Trocar minha senha', 'Escolher uma senha nova')}
       </ul>
       ${ehAdmin() ? h`
         <h2 class="titulo-secao">Administração</h2>
         <ul class="menu">
-          ${item('#/usuarios', 'Participantes', 'Cadastrar amigos e criar senhas provisórias')}
+          ${item('#/usuarios', 'Contas', 'Todas as pessoas do app e senhas provisórias')}
         </ul>` : ''}
       <div class="botoes"><button type="button" class="botao secundario" data-acao="sair">Sair</button></div>`,
   });
@@ -627,20 +702,24 @@ function formDesafio(d = {}) {
 
 async function telaDesafios() {
   moldura('desafios', { titulo: 'Desafios', voltar: '#/mais', conteudo: carregando });
-  const lista = await api('GET', '/api/desafios');
+  await atualizarGrupos();
+  const g = grupoAtual();
+  if (!g) { pintar(semGrupo); return; }
+  const lista = await api('GET', `/api/desafios?grupo=${g.id}`);
   telaDesafios.lista = lista;
-  $('#tela').innerHTML = paraHtml(h`
+  pintar(h`
+    ${trocaGrupo()}
     ${lista.length ? h`<ul class="cartoes">
       ${lista.map((d) => h`<li class="cartao cartao-${d.situacao}">
         <div class="cartao-topo"><strong>${d.nome}</strong><span class="etiqueta">${SITUACAO_DESAFIO[d.situacao]}</span></div>
         <p class="suave">${dataBr(d.inicio)} a ${dataBr(d.fim)}${d.meta ? ` · meta de ${fmtNum(d.meta)} questões` : ''}</p>
         <div class="botoes">
           <a class="botao secundario" href="#/ranking?periodo=desafio&desafio=${d.id}">Ver ranking</a>
-          ${ehAdmin() ? h`<button type="button" class="botao texto" data-acao="editar-desafio" data-id="${d.id}">Alterar</button>` : ''}
+          ${ehDono(g) ? h`<button type="button" class="botao texto" data-acao="editar-desafio" data-id="${d.id}">Alterar</button>` : ''}
         </div>
       </li>`)}
-    </ul>` : h`<p class="vazio">Nenhum desafio ainda.</p>`}
-    ${ehAdmin() ? h`
+    </ul>` : h`<p class="vazio">Nenhum desafio neste grupo ainda.${ehDono(g) ? '' : ' Quem é dono do grupo pode criar.'}</p>`}
+    ${ehDono(g) ? h`
       <h2 class="titulo-secao">Novo desafio</h2>
       <form data-form="novo-desafio" class="formulario" novalidate>
         ${formDesafio()}
@@ -648,10 +727,95 @@ async function telaDesafios() {
       </form>` : ''}`);
 }
 
+// ---------- Grupos ----------
+async function telaGrupos() {
+  moldura('grupos', { titulo: 'Meus grupos', voltar: '#/mais', conteudo: carregando });
+  await atualizarGrupos();
+  const atual = grupoAtual();
+  pintar(h`
+    ${E.grupos.length ? h`<ul class="cartoes">
+      ${E.grupos.map((g) => h`<li class="cartao ${atual && g.id === atual.id ? 'cartao-andamento' : ''}">
+        <div class="cartao-topo"><strong>${g.nome}</strong><span class="etiqueta">${ehDono(g) ? 'Dono' : 'Membro'}</span></div>
+        <p class="suave">${plural(g.membros, 'pessoa', 'pessoas')} · código <span class="codigo-curto">${g.codigo}</span></p>
+        <div class="botoes">
+          <a class="botao secundario" href="#/grupo/${g.id}">Abrir</a>
+          <button type="button" class="botao texto" data-acao="convidar" data-codigo="${g.codigo}" data-nome="${g.nome}">Convidar</button>
+        </div>
+      </li>`)}
+    </ul>` : h`<p class="vazio">Você ainda não está em nenhum grupo.</p>`}
+    <h2 class="titulo-secao">Entrar com código</h2>
+    <form data-form="entrar-grupo" class="formulario" novalidate>
+      <label class="campo"><span>Código de convite</span><input name="codigo" required maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex.: K7M2QX" class="campo-codigo"></label>
+      <div class="botoes"><button type="submit" class="botao primario">Entrar no grupo</button></div>
+    </form>
+    <h2 class="titulo-secao">Criar grupo</h2>
+    <form data-form="novo-grupo" class="formulario" novalidate>
+      <label class="campo"><span>Nome do grupo</span><input name="nome" required maxlength="60" autocomplete="off" placeholder="Ex.: Amigas da faculdade"></label>
+      <p class="nota">Você vira dono do grupo: pode criar desafios e recebe um código para convidar os amigos. As suas questões contam em todos os grupos de que você participa.</p>
+      <div class="botoes"><button type="submit" class="botao primario">Criar grupo</button></div>
+    </form>`);
+}
+
+async function telaGrupo(par, id) {
+  moldura('grupo', { titulo: 'Grupo', voltar: '#/grupos', conteudo: carregando });
+  const g = await api('GET', `/api/grupos/${id}`);
+  telaGrupo.dados = g;
+  const dono = ehDono(g);
+  $('#conteudo h1').innerHTML = paraHtml(tituloDoisTons(g.nome));
+  document.title = `${g.nome} | Study Rats`;
+  pintar(h`
+    <section class="convite">
+      <p class="convite-rotulo">Código de convite</p>
+      <p class="codigo">${g.codigo}</p>
+      <p class="convite-texto">Quem tiver o código cria a conta (ou entra na que já tem) e participa do grupo.</p>
+      <div class="botoes"><button type="button" class="botao claro" data-acao="convidar" data-codigo="${g.codigo}" data-nome="${g.nome}">${ICO.compartilhar} Convidar amigos</button></div>
+    </section>
+    <div class="botoes">
+      <button type="button" class="botao secundario" data-acao="escolher-grupo" data-id="${g.id}" data-ir="#/ranking">Ver ranking</button>
+      <button type="button" class="botao secundario" data-acao="escolher-grupo" data-id="${g.id}" data-ir="#/desafios">Desafios</button>
+    </div>
+    <h2 class="titulo-secao">Pessoas (${fmtNum(g.membros.length)})</h2>
+    <ul class="membros">
+      ${g.membros.map((m) => {
+        const eu = m.id === E.eu.id;
+        return h`<li class="membro">
+          ${avatar(m.nome, eu)}
+          <a class="membro-nome" href="#/pessoa/${m.id}">${m.nome}${eu ? h` <small>você</small>` : ''}</a>
+          ${m.papel === 'dono' ? h`<span class="etiqueta">Dono</span>` : ''}
+          ${dono && !eu ? h`<button type="button" class="botao texto" data-acao="opcoes-membro" data-id="${m.id}">Opções</button>` : ''}
+        </li>`;
+      })}
+    </ul>
+    ${dono ? h`
+      <h2 class="titulo-secao">Ajustes do grupo</h2>
+      <div class="botoes">
+        <button type="button" class="botao secundario" data-acao="abrir-renomear">Mudar o nome</button>
+        <button type="button" class="botao secundario" data-acao="novo-codigo">Gerar código novo</button>
+        <button type="button" class="botao secundario perigo" data-acao="excluir-grupo">Excluir grupo</button>
+      </div>` : ''}
+    <div class="botoes"><button type="button" class="botao texto" data-acao="sair-grupo">Sair do grupo</button></div>`);
+}
+
+// Quem já tem conta e abre um link de convite.
+async function telaConvite(par, id, codigo) {
+  moldura('convite', { titulo: 'Convite', conteudo: carregando });
+  const c = await api('GET', `/api/convite/${encodeURIComponent(codigo)}`);
+  const ja = E.grupos.find((g) => g.codigo === c.codigo);
+  pintar(h`
+    <section class="convite">
+      <p class="convite-rotulo">Convite para o grupo</p>
+      <p class="convite-nome">${c.nome}</p>
+      <p class="convite-texto">${plural(c.membros, 'pessoa participa', 'pessoas participam')}. As suas questões passam a contar também no ranking deste grupo.</p>
+      <div class="botoes">${ja
+        ? h`<button type="button" class="botao claro" data-acao="escolher-grupo" data-id="${ja.id}" data-ir="#/ranking">Você já está nele: ver ranking</button>`
+        : h`<button type="button" class="botao claro" data-acao="entrar-convite" data-codigo="${c.codigo}">Entrar no grupo</button>`}</div>
+    </section>`);
+}
+
 // ---------- Participantes ----------
 async function telaUsuarios() {
   if (!ehAdmin()) { location.hash = '#/mais'; return; }
-  moldura('usuarios', { titulo: 'Participantes', voltar: '#/mais', conteudo: carregando });
+  moldura('usuarios', { titulo: 'Contas', voltar: '#/mais', conteudo: carregando });
   const lista = await api('GET', '/api/usuarios');
   telaUsuarios.lista = lista;
   $('#tela').innerHTML = paraHtml(h`
@@ -665,13 +829,18 @@ async function telaUsuarios() {
         </div>
       </li>`)}
     </ul>
-    <h2 class="titulo-secao">Cadastrar amigo</h2>
+    <h2 class="titulo-secao">Criar conta para alguém</h2>
+    <p class="nota">Não é obrigatório: com o código de convite de um grupo, os amigos criam a própria conta.</p>
     <form data-form="novo-usuario" class="formulario" novalidate>
       <label class="campo"><span>Nome</span><input name="nome" required maxlength="80" autocomplete="off"></label>
       <label class="campo"><span>Nome de usuário</span><input name="usuario" required maxlength="30" autocapitalize="none" spellcheck="false" autocomplete="off"><small>Sem espaços nem acentos. É o que a pessoa digita para entrar.</small></label>
       <label class="campo"><span>Perfil</span><select name="perfil" required>
         <option value="participante">Participante: registra questões e vê o ranking</option>
-        <option value="admin">Administrador: também cadastra pessoas e desafios</option>
+        <option value="admin">Administrador: também cuida das contas e senhas</option>
+      </select></label>
+      <label class="campo"><span>Já entra no grupo</span><select name="grupo">
+        ${E.grupos.map((g) => h`<option value="${g.id}" ${grupoAtual() && g.id === grupoAtual().id ? cru('selected') : ''}>${g.nome}</option>`)}
+        <option value="">Nenhum (entra depois com um código)</option>
       </select></label>
       ${campoSenha('senha', 'Senha provisória', 'new-password', `No mínimo ${E.senhaMin} caracteres. A pessoa é obrigada a trocar no primeiro acesso.`)}
       <div class="botoes"><button type="submit" class="botao primario">Cadastrar</button></div>
@@ -682,7 +851,7 @@ async function telaUsuarios() {
 const ROTAS = {
   ranking: telaRanking, mural: telaMural, registrar: telaFormRegistro, editar: telaFormRegistro, registro: telaRegistro,
   eu: telaPessoa, pessoa: telaPessoa, mais: telaMais, senha: telaSenha, instalar: telaInstalar,
-  desafios: telaDesafios, usuarios: telaUsuarios,
+  desafios: telaDesafios, usuarios: telaUsuarios, grupos: telaGrupos, grupo: telaGrupo, convite: telaConvite,
 };
 
 let rotaAtual = '';
@@ -694,7 +863,7 @@ async function navegar() {
   const tela = ROTAS[nome] || ROTAS.ranking;
   rotaAtual = ROTAS[nome] ? nome : 'ranking';
   $$('dialog').forEach((d) => d.close());
-  await proteger(() => tela(new URLSearchParams(consulta || ''), id ? Number(id) : undefined));
+  await proteger(() => tela(new URLSearchParams(consulta || ''), id && /^\d+$/.test(id) ? Number(id) : undefined, id));
 }
 const recarregar = () => navegar();
 
@@ -723,10 +892,35 @@ const FORMS = {
   },
   async 'primeiro-acesso'(form) {
     senhasIguais(form, 'senha', 'senha2');
-    await api('POST', '/api/primeiro-acesso', { nome: form.nome.value, usuario: form.usuario.value, senha: form.senha.value });
+    const r = await api('POST', '/api/primeiro-acesso', { nome: form.nome.value, usuario: form.usuario.value, senha: form.senha.value, grupo: form.grupo.value });
+    if (r.grupo) escolherGrupo(r.grupo.id);
+    location.hash = r.grupo ? `#/grupo/${r.grupo.id}` : '#/grupos';
+    await iniciarSessao();
+    aviso('Pronto! Agora convide os amigos com o código do grupo.');
+  },
+  async cadastro(form) {
+    senhasIguais(form, 'senha', 'senha2');
+    const r = await api('POST', '/api/cadastro', { codigo: form.codigo.value, nome: form.nome.value, usuario: form.usuario.value, senha: form.senha.value });
+    escolherGrupo(r.grupo);
     location.hash = '#/ranking';
     await iniciarSessao();
-    aviso('Pronto! Agora cadastre os amigos em Mais, Participantes.');
+    aviso('Conta criada. Bons estudos!');
+  },
+  async 'entrar-grupo'(form) {
+    await entrarNoGrupo(form.codigo.value);
+  },
+  async 'novo-grupo'(form) {
+    const g = await api('POST', '/api/grupos', { nome: form.nome.value });
+    escolherGrupo(g.id);
+    await atualizarGrupos();
+    aviso('Grupo criado! Agora convide os amigos com o código.');
+    ir(`#/grupo/${g.id}`);
+  },
+  async 'renomear-grupo'(form) {
+    await api('PUT', `/api/grupos/${form.dataset.id}`, { nome: form.nome.value });
+    form.closest('dialog').close();
+    aviso('Nome alterado.');
+    await recarregar();
   },
   async senha(form) {
     senhasIguais(form, 'nova', 'nova2');
@@ -765,7 +959,7 @@ const FORMS = {
     guardarMateria(form.materia.value.trim());
   },
   async 'novo-usuario'(form) {
-    await api('POST', '/api/usuarios', { nome: form.nome.value, usuario: form.usuario.value, perfil: form.perfil.value, senha: form.senha.value });
+    await api('POST', '/api/usuarios', { nome: form.nome.value, usuario: form.usuario.value, perfil: form.perfil.value, senha: form.senha.value, grupo_id: form.grupo.value || null });
     aviso(`Pronto. Passe para a pessoa o usuário "${form.usuario.value.trim().toLowerCase()}" e a senha provisória.`);
     await recarregar();
   },
@@ -783,7 +977,7 @@ const FORMS = {
     await recarregar();
   },
   async 'novo-desafio'(form) {
-    await api('POST', '/api/desafios', lerDesafio(form));
+    await api('POST', '/api/desafios', { ...lerDesafio(form), grupo_id: grupoAtual().id });
     aviso('Desafio criado.');
     await recarregar();
   },
@@ -794,6 +988,32 @@ const FORMS = {
     await recarregar();
   },
 };
+
+async function entrarNoGrupo(codigo) {
+  const r = await api('POST', '/api/grupos/entrar', { codigo });
+  escolherGrupo(r.id);
+  await atualizarGrupos();
+  aviso(r.ja ? `Você já estava no grupo "${r.nome}".` : `Você entrou no grupo "${r.nome}".`);
+  ir('#/ranking');
+}
+
+// Manda o convite pelo jeito do celular (WhatsApp etc.); no computador, copia o texto.
+async function convidar(codigo, nome) {
+  const link = linkConvite(codigo);
+  const texto = `Entra no meu grupo "${nome}" no Study Rats pra gente comparar as questões! Código: ${codigo}`;
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Study Rats', text: texto, url: link }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try {
+    await navigator.clipboard.writeText(`${texto}\n${link}`);
+    aviso('Convite copiado. Cole no WhatsApp ou onde quiser.');
+  } catch {
+    abrirJanela(h`<h2>Convite</h2><p>Copie e mande para os amigos:</p>
+      <label class="campo"><span class="so-leitor">Link do convite</span><input readonly value="${link}"></label>
+      <p class="nota">Ou passe o código <strong class="codigo-curto">${codigo}</strong>.</p>
+      <div class="botoes botoes-coluna"><button type="button" class="botao texto" data-acao="fechar-janela">Fechar</button></div>`);
+  }
+}
 
 async function salvarRegistro(id, fd) {
   if (id) {
@@ -823,6 +1043,81 @@ const ACOES = {
     await iniciarSessao();
   },
   async 'tentar-de-novo'() { await iniciarSessao(); },
+  'mostrar-cadastro'() { telaCadastro(conviteNoEndereco()); },
+  'mostrar-entrar'() { telaEntrar(true); },
+  'escolher-grupo'(el) {
+    escolherGrupo(Number(el.dataset.id));
+    if (el.dataset.ir) ir(el.dataset.ir); else recarregar();
+  },
+  async convidar(el) { await convidar(el.dataset.codigo, el.dataset.nome); },
+  async 'entrar-convite'(el) { await entrarNoGrupo(el.dataset.codigo); },
+  'abrir-renomear'() {
+    const g = telaGrupo.dados;
+    abrirJanela(h`<h2>Nome do grupo</h2>
+      <form data-form="renomear-grupo" data-id="${g.id}" novalidate>
+        <label class="campo"><span>Nome</span><input name="nome" required maxlength="60" value="${g.nome}" autocomplete="off"></label>
+        <div class="botoes botoes-coluna"><button type="submit" class="botao primario">Salvar</button><button type="button" class="botao texto" data-acao="fechar-janela">Cancelar</button></div>
+      </form>`);
+  },
+  async 'novo-codigo'() {
+    const g = telaGrupo.dados;
+    const ok = await perguntar({
+      titulo: 'Gerar um código novo?',
+      texto: `O código ${g.codigo} para de funcionar. Quem já está no grupo continua nele.`,
+      botoes: [{ rotulo: 'Gerar código novo', valor: 'sim', estilo: 'primario' }],
+    });
+    if (!ok) return;
+    await api('POST', `/api/grupos/${g.id}/codigo`, {});
+    aviso('Código novo gerado.');
+    await recarregar();
+  },
+  async 'excluir-grupo'() {
+    const g = telaGrupo.dados;
+    const ok = await perguntar({
+      titulo: `Excluir o grupo "${g.nome}"?`,
+      texto: 'O grupo e os desafios dele deixam de existir para todo mundo. As questões registradas continuam valendo nos outros grupos. Não dá para desfazer.',
+      botoes: [{ rotulo: 'Excluir grupo', valor: 'sim', estilo: 'primario perigo-cheio' }],
+    });
+    if (!ok) return;
+    await api('DELETE', `/api/grupos/${g.id}`);
+    await atualizarGrupos();
+    aviso('Grupo excluído.');
+    ir('#/grupos');
+  },
+  async 'sair-grupo'() {
+    const g = telaGrupo.dados;
+    const sozinho = g.membros.length <= 1;
+    const ok = await perguntar({
+      titulo: `Sair do grupo "${g.nome}"?`,
+      texto: sozinho ? 'Você é a única pessoa do grupo: ao sair, ele é excluído.'
+        : 'Você sai do ranking deste grupo. Para voltar, vai precisar do código de convite.',
+      botoes: [{ rotulo: 'Sair do grupo', valor: 'sim', estilo: 'primario perigo-cheio' }],
+    });
+    if (!ok) return;
+    await api('DELETE', `/api/grupos/${g.id}/membros/${E.eu.id}`);
+    await atualizarGrupos();
+    aviso('Você saiu do grupo.');
+    ir('#/grupos');
+  },
+  async 'opcoes-membro'(el) {
+    const g = telaGrupo.dados;
+    const m = g.membros.find((x) => x.id === Number(el.dataset.id));
+    const escolha = await perguntar({
+      titulo: m.nome,
+      botoes: [
+        { rotulo: m.papel === 'dono' ? 'Deixar de ser dono' : 'Tornar dono do grupo', valor: 'papel' },
+        { rotulo: 'Tirar do grupo', valor: 'tirar', estilo: 'secundario perigo' },
+      ],
+    });
+    if (escolha === 'papel') {
+      await api('PUT', `/api/grupos/${g.id}/membros/${m.id}`, { papel: m.papel === 'dono' ? 'membro' : 'dono' });
+      aviso('Alterado.');
+    } else if (escolha === 'tirar') {
+      await api('DELETE', `/api/grupos/${g.id}/membros/${m.id}`);
+      aviso(`${primeiroNome(m.nome)} saiu do grupo.`);
+    } else return;
+    await recarregar();
+  },
   'fechar-janela'(el) { el.closest('dialog').close(); },
   async curtir(el) {
     const curtido = el.getAttribute('aria-pressed') === 'true';

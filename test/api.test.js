@@ -11,7 +11,7 @@ if (!URL_TESTE) {
 process.env.DATABASE_URL = URL_TESTE;
 
 const { criarPool, migrar } = require('../src/db');
-const { criarApp, sequencia } = require('../src/app');
+const { criarApp, sequencia, normalizarCodigo } = require('../src/app');
 const { hoje, somarDias } = require('../src/datas');
 
 let pool, servidor, base;
@@ -56,6 +56,7 @@ const leticia = cliente();
 const ana = cliente();
 const bruno = cliente();
 const HOJE = hoje();
+let G, CODIGO; // o grupo criado no primeiro acesso
 
 test.before(async () => {
   const limpar = new Pool({ connectionString: URL_TESTE });
@@ -81,13 +82,24 @@ test('sequência de dias seguidos', () => {
   assert.equal(sequencia(['2026-12-06'], h), 0);
 });
 
-test('primeiro acesso cria a administradora uma vez só', async () => {
+test('código de convite aceita minúsculas, espaços e hífen', () => {
+  assert.equal(normalizarCodigo('abc-234'), 'ABC234');
+  assert.equal(normalizarCodigo(' ab c2 34 '), 'ABC234');
+  assert.equal(normalizarCodigo('ABC23'), null);
+  assert.equal(normalizarCodigo('ABC230'), null); // 0 não existe nos códigos
+});
+
+test('primeiro acesso cria a administradora (e o primeiro grupo) uma vez só', async () => {
   let r = await leticia.get('/api/eu');
   assert.equal(r.dados.configurado, false);
-  r = await leticia.post('/api/primeiro-acesso', { usuario: 'leticia', nome: 'Letícia', senha: 'senha-forte-1' });
+  r = await leticia.post('/api/primeiro-acesso', { usuario: 'leticia', nome: 'Letícia', senha: 'senha-forte-1', grupo: 'Cursinho' });
   assert.equal(r.status, 200);
+  G = r.dados.grupo.id;
+  CODIGO = r.dados.grupo.codigo;
+  assert.match(CODIGO, /^[A-Z2-9]{6}$/);
   r = await leticia.get('/api/eu');
   assert.equal(r.dados.eu.perfil, 'admin');
+  assert.deepEqual(r.dados.grupos.map((g) => `${g.nome}:${g.papel}:${g.membros}`), ['Cursinho:dono:1']);
   r = await cliente().post('/api/primeiro-acesso', { usuario: 'outra', nome: 'Outra', senha: 'senha-forte-1' });
   assert.equal(r.status, 409);
 });
@@ -98,16 +110,16 @@ test('pedido sem a proteção CSRF é recusado', async () => {
 });
 
 test('administradora cadastra amigos, que precisam trocar a senha', async () => {
-  let r = await leticia.post('/api/usuarios', { usuario: 'ana', nome: 'Ana', senha: 'provisoria1' });
+  let r = await leticia.post('/api/usuarios', { usuario: 'ana', nome: 'Ana', senha: 'provisoria1', grupo_id: G });
   assert.equal(r.status, 200);
-  r = await leticia.post('/api/usuarios', { usuario: 'bruno', nome: 'Bruno', senha: 'provisoria2' });
+  r = await leticia.post('/api/usuarios', { usuario: 'bruno', nome: 'Bruno', senha: 'provisoria2', grupo_id: G });
   assert.equal(r.status, 200);
   r = await leticia.post('/api/usuarios', { usuario: 'ana', nome: 'Ana 2', senha: 'provisoria1' });
   assert.equal(r.status, 409);
 
   r = await ana.entrar('ana', 'provisoria1');
   assert.equal(r.status, 200);
-  r = await ana.get('/api/ranking');
+  r = await ana.get(`/api/ranking?grupo=${G}`);
   assert.equal(r.dados.codigo, 'trocar_senha');
   r = await ana.post('/api/senha', { atual: 'provisoria1', nova: 'nova-da-ana-1' });
   assert.equal(r.status, 200);
@@ -157,7 +169,7 @@ test('registro inválido é recusado', async () => {
 });
 
 test('ranking de 7 dias, 30 dias e do desafio', async () => {
-  let r = await ana.get('/api/ranking?periodo=7');
+  let r = await ana.get(`/api/ranking?grupo=${G}&periodo=7`);
   assert.equal(r.status, 200);
   const nomes = r.dados.linhas.map((l) => `${l.nome}:${l.questoes}:${l.posicao}`);
   assert.deepEqual(nomes, ['Letícia:70:1', 'Ana:60:2', 'Bruno:50:3']);
@@ -167,37 +179,139 @@ test('ranking de 7 dias, 30 dias e do desafio', async () => {
   assert.equal(anaLinha.dias, 2);
   assert.equal(anaLinha.hoje, 40);
 
-  r = await ana.get('/api/ranking?periodo=30');
+  r = await ana.get(`/api/ranking?grupo=${G}&periodo=30`);
   assert.equal(r.dados.linhas[0].nome, 'Ana');
   assert.equal(r.dados.linhas[0].questoes, 160);
   assert.equal(r.dados.total, 280);
 
-  r = await ana.post('/api/desafios', { nome: 'Dezembro', inicio: somarDias(HOJE, -2), fim: somarDias(HOJE, 20) });
+  r = await ana.post('/api/desafios', { grupo_id: G, nome: 'Dezembro', inicio: somarDias(HOJE, -2), fim: somarDias(HOJE, 20) });
   assert.equal(r.status, 403);
-  r = await leticia.post('/api/desafios', { nome: 'Reta final', inicio: somarDias(HOJE, -2), fim: somarDias(HOJE, 20), meta: 1000 });
+  r = await leticia.post('/api/desafios', { grupo_id: G, nome: 'Reta final', inicio: somarDias(HOJE, -2), fim: somarDias(HOJE, 20), meta: 1000 });
   assert.equal(r.status, 200);
   const desafio = r.dados.id;
-  r = await leticia.post('/api/desafios', { nome: 'Ruim', inicio: HOJE, fim: somarDias(HOJE, -1) });
+  r = await leticia.post('/api/desafios', { grupo_id: G, nome: 'Ruim', inicio: HOJE, fim: somarDias(HOJE, -1) });
   assert.equal(r.status, 400);
 
-  r = await bruno.get('/api/desafios');
+  r = await bruno.get(`/api/desafios?grupo=${G}`);
   assert.equal(r.dados[0].situacao, 'andamento');
-  r = await bruno.get(`/api/ranking?periodo=desafio&desafio=${desafio}`);
+  r = await bruno.get(`/api/ranking?grupo=${G}&periodo=desafio&desafio=${desafio}`);
   assert.deepEqual(r.dados.linhas.map((l) => `${l.nome}:${l.questoes}`), ['Letícia:70', 'Bruno:50', 'Ana:40']);
   assert.equal(r.dados.desafio.meta, 1000);
 
-  r = await bruno.get('/api/ranking?periodo=999');
+  r = await bruno.get(`/api/ranking?grupo=${G}&periodo=999`);
   assert.equal(r.status, 400);
 });
 
 test('empate fica na mesma posição', async () => {
   await bruno.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 10 }));
-  const r = await ana.get('/api/ranking?periodo=7');
+  const r = await ana.get(`/api/ranking?grupo=${G}&periodo=7`);
   assert.deepEqual(r.dados.linhas.map((l) => `${l.nome}:${l.posicao}`), ['Letícia:1', 'Ana:2', 'Bruno:2']);
 });
 
+test('grupos: convite, cadastro, vários grupos e privacidade', async () => {
+  const carla = cliente();
+  const dani = cliente();
+  let r = await cliente().get('/api/convite/ZZZZZZ');
+  assert.equal(r.status, 404);
+  r = await cliente().get(`/api/convite/${CODIGO.toLowerCase()}`);
+  assert.equal(r.dados.nome, 'Cursinho');
+  assert.equal(r.dados.membros, 3);
+
+  r = await carla.post('/api/cadastro', { codigo: 'ZZZZZZ', nome: 'Carla', usuario: 'carla', senha: 'senha-da-carla' });
+  assert.equal(r.status, 400);
+  r = await carla.post('/api/cadastro', { codigo: `${CODIGO.slice(0, 3)}-${CODIGO.slice(3)}`, nome: 'Carla', usuario: 'ana', senha: 'senha-da-carla' });
+  assert.equal(r.status, 409); // usuário já existe
+  r = await carla.post('/api/cadastro', { codigo: CODIGO, nome: 'Carla', usuario: 'carla', senha: 'senha-da-carla' });
+  assert.equal(r.status, 200);
+  assert.equal(r.dados.grupo, G);
+  r = await carla.get('/api/eu');
+  assert.equal(r.dados.eu.perfil, 'participante');
+  assert.equal(r.dados.eu.trocar_senha, false);
+
+  // Carla cria um segundo grupo e convida a Dani, que não está no Cursinho.
+  r = await carla.post('/api/grupos', { nome: 'Faculdade' });
+  assert.equal(r.status, 200);
+  const G2 = r.dados.id;
+  r = await dani.post('/api/cadastro', { codigo: r.dados.codigo, nome: 'Dani', usuario: 'dani', senha: 'senha-da-dani' });
+  assert.equal(r.status, 200);
+  r = await carla.get('/api/grupos');
+  assert.deepEqual(r.dados.map((g) => `${g.nome}:${g.papel}`), ['Cursinho:membro', 'Faculdade:dono']);
+
+  // As questões da Carla contam nos dois grupos.
+  await carla.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 33 }));
+  const regDani = (await dani.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 7 }))).dados.id;
+  r = await carla.get(`/api/ranking?grupo=${G2}&periodo=7`);
+  assert.deepEqual(r.dados.linhas.map((l) => `${l.nome}:${l.questoes}`), ['Carla:33', 'Dani:7']);
+  r = await carla.get(`/api/ranking?grupo=${G}&periodo=7`);
+  assert.ok(r.dados.linhas.some((l) => l.nome === 'Carla' && l.questoes === 33));
+  assert.ok(!r.dados.linhas.some((l) => l.nome === 'Dani'));
+
+  // Dani não vê nada do Cursinho, e o pessoal do Cursinho não vê a Dani.
+  const idAna = (await ana.get('/api/eu')).dados.eu.id;
+  for (const caminho of [`/api/ranking?grupo=${G}`, `/api/desafios?grupo=${G}`, `/api/grupos/${G}`, `/api/registros?grupo=${G}`,
+    `/api/registros/${regAna}`, `/api/registros/${regAna}/foto`, `/api/registros/${regAna}/miniatura`, `/api/pessoas/${idAna}`]) {
+    r = await dani.get(caminho);
+    assert.equal(r.status, 404, caminho);
+  }
+  r = await dani.post(`/api/registros/${regAna}/curtir`);
+  assert.equal(r.status, 404);
+  r = await dani.get('/api/registros');
+  assert.ok(r.dados.registros.every((x) => ['Dani', 'Carla'].includes(x.nome)));
+  r = await ana.get(`/api/registros/${regDani}`);
+  assert.equal(r.status, 404);
+  r = await ana.get('/api/registros');
+  assert.ok(!r.dados.registros.some((x) => x.nome === 'Dani'));
+  r = await carla.get(`/api/registros/${regDani}`); // a Carla está nos dois grupos e vê os dois
+  assert.equal(r.status, 200);
+
+  // Desafio de outro grupo não entra no ranking deste.
+  const d2 = (await carla.post('/api/desafios', { grupo_id: G2, nome: 'Semestre', inicio: HOJE, fim: somarDias(HOJE, 5) })).dados.id;
+  r = await carla.get(`/api/ranking?grupo=${G}&periodo=desafio&desafio=${d2}`);
+  assert.equal(r.status, 404);
+  r = await carla.post('/api/desafios', { grupo_id: G, nome: 'Não', inicio: HOJE, fim: HOJE });
+  assert.equal(r.status, 403); // no Cursinho a Carla é só membro
+
+  // Só o dono renomeia e troca o código; o código antigo para de funcionar.
+  r = await ana.put(`/api/grupos/${G}`, { nome: 'Outro' });
+  assert.equal(r.status, 403);
+  r = await leticia.put(`/api/grupos/${G}`, { nome: 'Cursinho 2027' });
+  assert.equal(r.status, 200);
+  r = await leticia.post(`/api/grupos/${G}/codigo`);
+  assert.notEqual(r.dados.codigo, CODIGO);
+  r = await dani.post('/api/grupos/entrar', { codigo: CODIGO });
+  assert.equal(r.status, 404);
+  CODIGO = (await leticia.get(`/api/grupos/${G}`)).dados.codigo;
+  r = await ana.post('/api/grupos/entrar', { codigo: CODIGO });
+  assert.equal(r.dados.ja, true);
+
+  // Membro não tira ninguém; dono tira.
+  const idDani = (await dani.get('/api/eu')).dados.eu.id;
+  const idCarla = (await carla.get('/api/eu')).dados.eu.id;
+  r = await dani.del(`/api/grupos/${G2}/membros/${idCarla}`);
+  assert.equal(r.status, 403);
+  r = await carla.put(`/api/grupos/${G2}/membros/${idCarla}`, { papel: 'membro' });
+  assert.equal(r.status, 409); // ficaria sem dono
+
+  // Se a única dona sai, quem sobrou vira dono; se o último sai, o grupo é apagado.
+  r = await carla.del(`/api/grupos/${G2}/membros/${idCarla}`);
+  assert.equal(r.status, 200);
+  r = await dani.get(`/api/grupos/${G2}`);
+  assert.equal(r.dados.papel, 'dono');
+  assert.deepEqual(r.dados.membros.map((m) => m.nome), ['Dani']);
+  r = await dani.del(`/api/grupos/${G2}/membros/${idDani}`);
+  assert.equal(r.status, 200);
+  const { rows } = await pool.query('select count(*)::int as n from grupos where id = $1', [G2]);
+  assert.equal(rows[0].n, 0);
+
+  // Carla sai do Cursinho também (para os testes seguintes contarem só Letícia, Ana e Bruno).
+  r = await carla.del(`/api/grupos/${G}/membros/${idCarla}`);
+  assert.equal(r.status, 200);
+  r = await carla.get('/api/eu');
+  assert.deepEqual(r.dados.grupos, []);
+});
+
 test('mural, fotos e curtidas', async () => {
-  let r = await bruno.get('/api/registros');
+  let r = await bruno.get(`/api/registros?grupo=${G}`);
   assert.equal(r.status, 200);
   assert.ok(r.dados.registros.length >= 5);
   assert.ok(!('foto' in r.dados.registros[0]));
@@ -276,9 +390,9 @@ test('desativar participante tira do ranking e encerra a sessão', async () => {
   const b = lista.find((u) => u.usuario === 'bruno');
   let r = await leticia.put(`/api/usuarios/${b.id}`, { nome: 'Bruno', perfil: 'participante', ativo: false });
   assert.equal(r.status, 200);
-  r = await bruno.get('/api/ranking');
+  r = await bruno.get(`/api/ranking?grupo=${G}`);
   assert.equal(r.status, 401);
-  r = await ana.get('/api/ranking?periodo=7');
+  r = await ana.get(`/api/ranking?grupo=${G}&periodo=7`);
   assert.ok(!r.dados.linhas.some((l) => l.nome === 'Bruno'));
 
   const eu = (await leticia.get('/api/eu')).dados.eu;
@@ -291,5 +405,5 @@ test('o app e o healthcheck respondem', async () => {
   assert.equal(r.status, 200);
   r = await fetch(`${base}/ranking`);
   assert.equal(r.status, 200);
-  assert.match(await r.text(), /App Letícia/);
+  assert.match(await r.text(), /Study Rats/);
 });
