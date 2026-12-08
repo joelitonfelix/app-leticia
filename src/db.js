@@ -119,6 +119,11 @@ const MIGRACOES = [
     mime text not null
   );
   `,
+  // Meta mensal do grupo (questões por pessoa no mês do calendário). Já nasce com 1000; o dono muda ou tira.
+  `
+  alter table grupos add column meta_mensal int default 1000 check (meta_mensal is null or meta_mensal > 0);
+  create index registros_dia_id on registros(dia desc, id desc);
+  `,
 ];
 
 async function migrar(pool) {

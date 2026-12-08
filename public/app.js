@@ -415,14 +415,20 @@ function telaTrocarSenhaObrigatoria() {
 // ---------- Ranking ----------
 const PERIODOS = [
   { id: '7', rotulo: '7 dias' },
+  { id: 'mes', rotulo: 'Mês' },
   { id: '30', rotulo: '30 dias' },
   { id: 'desafio', rotulo: 'Desafio' },
 ];
+const nomeDoMes = (iso) => { const [a, m] = partesData(iso); return `${MESES[m - 1][0].toUpperCase()}${MESES[m - 1].slice(1)} de ${a}`; };
 const SITUACAO_DESAFIO = { andamento: 'Em andamento', futuro: 'Ainda vai começar', encerrado: 'Encerrado' };
 
 function textoPeriodo(r) {
   if (r.periodo === '7') return `Últimos 7 dias, de ${dataCurta(r.de)} até hoje`;
   if (r.periodo === '30') return `Últimos 30 dias, de ${dataCurta(r.de)} até hoje`;
+  if (r.periodo === 'mes') {
+    const falta = diasEntre(r.hoje, r.ate);
+    return `${nomeDoMes(r.de)}, ${falta === 0 ? 'último dia do mês' : `${plural(falta, 'dia', 'dias')} para acabar o mês`}`;
+  }
   const d = r.desafio;
   const falta = diasEntre(r.hoje, d.fim);
   let quando;
@@ -497,7 +503,7 @@ async function telaRanking(par) {
   const r = await api('GET', `/api/ranking?grupo=${g.id}&${q}`);
   const minha = r.linhas.find((l) => l.usuario_id === E.eu.id);
   const lider = r.linhas[0] ? r.linhas[0].questoes : 0;
-  const meta = r.desafio && r.desafio.meta;
+  const meta = r.meta;
   let frase = '';
   if (minha) {
     if (!minha.questoes) frase = 'Registre questões para entrar no ranking.';
@@ -507,7 +513,10 @@ async function telaRanking(par) {
       if (acima) frase = `Faltam ${plural(acima.questoes - minha.questoes + 1, 'questão', 'questões')} para passar ${primeiroNome(acima.nome)}.`;
     }
   }
-  const rotulo = r.desafio ? `Suas questões em ${r.desafio.nome}` : `Suas questões nos últimos ${r.periodo} dias`;
+  const rotulo = r.desafio ? `Suas questões em ${r.desafio.nome}`
+    : r.periodo === 'mes' ? `Suas questões em ${MESES[partesData(r.de)[1] - 1]}` : `Suas questões nos últimos ${r.periodo} dias`;
+  const feitas = minha ? minha.questoes : 0;
+  const pctMeta = meta ? Math.round((feitas * 100) / meta) : 0;
   pintar(h`
     ${trocaGrupo()}
     <section class="destaque">
@@ -519,6 +528,10 @@ async function telaRanking(par) {
       <p class="destaque-rotulo">${rotulo}</p>
       <p class="destaque-num">${fmtNum(minha ? minha.questoes : 0)}</p>
       ${frase ? h`<p class="destaque-sub">${frase}</p>` : ''}
+      ${meta ? h`<div class="destaque-meta">
+        <span class="barra barra-clara" aria-hidden="true"><span data-largura="${Math.min(100, pctMeta)}"></span></span>
+        <small>${pctMeta >= 100 ? `Meta de ${fmtNum(meta)} batida!` : `${pctMeta}% da meta de ${fmtNum(meta)} · faltam ${fmtNum(meta - feitas)}`}</small>
+      </div>` : ''}
       <nav class="destaque-acoes" aria-label="Atalhos">
         <a href="#/registrar">${ICO.nova}<span>Registrar</span></a>
         <a href="#/mural">${ICO.mural}<span>Mural</span></a>
@@ -538,40 +551,78 @@ async function telaRanking(par) {
     <ol class="ranking">${r.linhas.map((l) => linhaRanking(l, lider, meta))}</ol>
     ${r.linhas.length < 2 ? h`<div class="vazio-grande"><p><strong>O ranking fica mais divertido com os amigos.</strong></p>
       <p>Mande o código <strong class="codigo-curto">${g.codigo}</strong> para eles entrarem no grupo.</p>
-      <div class="botoes"><button type="button" class="botao primario" data-acao="convidar" data-codigo="${g.codigo}" data-nome="${g.nome}">${ICO.compartilhar} Convidar amigos</button></div></div>` : ''}`);
+      <div class="botoes"><button type="button" class="botao primario" data-acao="convidar" data-codigo="${g.codigo}" data-nome="${g.nome}">${ICO.compartilhar} Convidar amigos</button></div></div>` : ''}
+    ${r.desafio ? h`
+      <h2 class="titulo-secao">Check-ins do desafio</h2>
+      <ul class="feed" id="posts"></ul>
+      ${botaoMais(`grupo=${g.id}&de=${r.desafio.inicio}&ate=${r.desafio.fim}`)}` : ''}`);
+  if (r.desafio) {
+    const n = await carregarRegistros($('#posts'), `grupo=${g.id}&de=${r.desafio.inicio}&ate=${r.desafio.fim}`, {});
+    if (!n) $('#posts').outerHTML = paraHtml(h`<p class="vazio">Ninguém fez check-in neste desafio ainda.</p>`);
+  }
 }
 
-// ---------- Mural ----------
+// ---------- Feed de check-ins (mural, desafio, página da pessoa) ----------
+// Cada registro numa linha compacta: quem, quantas questões, detalhes e a foto pequena ao lado.
 function cartaoRegistro(r, { semNome } = {}) {
   const p = pct(r.acertos, r.acertos == null ? 0 : r.quantidade);
+  const pessoa = { id: r.usuario_id, nome: r.nome, foto_v: r.foto_v };
+  const detalhe = [r.materia, p != null ? `${p}%` : null].filter(Boolean).join(' · ');
   return h`
-    <li class="post" data-registro="${r.id}">
-      ${semNome ? '' : h`<header class="post-topo">${avatar({ id: r.usuario_id, nome: r.nome, foto_v: r.foto_v }, r.usuario_id === E.eu.id)}<a href="#/pessoa/${r.usuario_id}" class="post-nome">${r.nome}</a><span class="suave">${diaRelativo(r.dia)}</span></header>`}
-      <a class="post-foto" href="#/registro/${r.id}">
-        <img src="/api/registros/${r.id}/miniatura?v=${encodeURIComponent(r.atualizado_em)}" alt="Foto de comprovação de ${r.nome}" loading="lazy" decoding="async">
-      </a>
-      <div class="post-corpo">
-        <p class="post-num"><strong>${fmtNum(r.quantidade)}</strong> ${r.quantidade === 1 ? 'questão' : 'questões'}${semNome ? h` <span class="suave">· ${diaRelativo(r.dia)}</span>` : ''}</p>
-        ${r.materia || p != null ? h`<p class="post-detalhe">${[r.materia, p != null ? `${r.acertos} acertos (${p}%)` : null].filter(Boolean).join(' · ')}</p>` : ''}
-        ${r.observacao ? h`<p class="post-obs quebra">${r.observacao}</p>` : ''}
-        ${botaoCurtir(r)}
+    <li class="checkin" data-registro="${r.id}">
+      ${semNome ? '' : h`<a href="#/pessoa/${r.usuario_id}" class="checkin-avatar" tabindex="-1">${avatar(pessoa, r.usuario_id === E.eu.id)}</a>`}
+      <div class="checkin-corpo">
+        ${semNome ? '' : h`<a href="#/pessoa/${r.usuario_id}" class="checkin-nome">${r.nome}</a>`}
+        <p class="checkin-num"><strong>${fmtNum(r.quantidade)}</strong> ${r.quantidade === 1 ? 'questão' : 'questões'}</p>
+        ${detalhe ? h`<p class="checkin-detalhe">${detalhe}</p>` : ''}
+        ${r.observacao ? h`<p class="checkin-obs">${r.observacao}</p>` : ''}
       </div>
+      ${botaoCurtir(r)}
+      <a class="checkin-foto" href="#/registro/${r.id}" aria-label="Ver a foto e os detalhes">
+        <img src="/api/registros/${r.id}/miniatura?v=${encodeURIComponent(r.atualizado_em)}" alt="" loading="lazy" decoding="async">
+      </a>
     </li>`;
 }
+
+// "Hoje", "Ontem", "Sexta, 4 de dezembro".
+function tituloDia(iso) {
+  const n = diasEntre(iso, E.hoje);
+  if (n === 0) return 'Hoje';
+  if (n === 1) return 'Ontem';
+  const s = `${diaDaSemana(iso)}, ${dataCurta(iso)}`;
+  return s[0].toUpperCase() + s.slice(1);
+}
+
+const botaoMais = (consulta, semNome) => h`<div class="botoes feed-mais"><button type="button" class="botao secundario" data-acao="mais-registros" data-consulta="${consulta}" ${semNome ? cru('data-sem-nome="1"') : ''} hidden>Ver mais</button></div>`;
 
 function botaoCurtir(r) {
   return h`<button type="button" class="curtir" data-acao="curtir" data-id="${r.id}" aria-pressed="${r.eu_curti ? 'true' : 'false'}" aria-label="Curtir">
     ${ICO.coracao}<span class="curtir-n">${r.curtidas || ''}</span></button>`;
 }
 
+// Carrega uma página do feed, com o título de cada dia. Ao rolar até o fim, a próxima página vem sozinha.
+let observadorFeed = null;
 async function carregarRegistros(lista, consulta, opcoes) {
   const r = await api('GET', `/api/registros?${consulta}`);
-  lista.insertAdjacentHTML('beforeend', paraHtml(r.registros.map((x) => cartaoRegistro(x, opcoes))));
+  let ultimoDia = lista.dataset.ultimoDia || '';
+  const partes = [];
+  for (const x of r.registros) {
+    if (x.dia !== ultimoDia) { partes.push(h`<li class="feed-dia">${tituloDia(x.dia)}</li>`); ultimoDia = x.dia; }
+    partes.push(cartaoRegistro(x, opcoes));
+  }
+  lista.dataset.ultimoDia = ultimoDia;
+  lista.insertAdjacentHTML('beforeend', paraHtml(partes));
   const botao = lista.parentElement.querySelector('[data-acao="mais-registros"]');
   if (botao) {
     botao.hidden = !r.mais;
-    const ultimo = r.registros[r.registros.length - 1];
-    if (ultimo) botao.dataset.antes = ultimo.id;
+    if (r.proximo) botao.dataset.antes = r.proximo;
+    if (observadorFeed) observadorFeed.disconnect();
+    if (r.mais && 'IntersectionObserver' in window) {
+      observadorFeed = new IntersectionObserver((itens) => {
+        if (itens.some((i) => i.isIntersecting) && document.body.contains(botao) && !botao.hidden && !botao.disabled) botao.click();
+      }, { rootMargin: '600px 0px' });
+      observadorFeed.observe(botao);
+    }
   }
   return r.registros.length;
 }
@@ -583,8 +634,8 @@ async function telaMural() {
   if (!g) { pintar(semGrupo); return; }
   pintar(h`
     ${trocaGrupo()}
-    <ul class="posts" id="posts"></ul>
-    <div class="botoes"><button type="button" class="botao secundario" data-acao="mais-registros" data-consulta="grupo=${g.id}" hidden>Ver mais</button></div>`);
+    <ul class="feed" id="posts"></ul>
+    ${botaoMais(`grupo=${g.id}`)}`);
   const n = await carregarRegistros($('#posts'), `grupo=${g.id}`, {});
   if (!n) {
     $('#posts').outerHTML = paraHtml(h`<div class="vazio-grande"><p><strong>Ninguém do grupo registrou questões ainda.</strong></p>
@@ -714,8 +765,8 @@ async function telaPessoa(par, id) {
           <span class="barra" aria-hidden="true"><span data-largura="${Math.round((m.questoes * 100) / maxMateria)}"></span></span></li>`;
       })}</ul>` : ''}
     <h2 class="titulo-secao">Registros</h2>
-    <ul class="posts" id="posts"></ul>
-    <div class="botoes"><button type="button" class="botao secundario" data-acao="mais-registros" data-consulta="usuario=${pid}" data-sem-nome="1" hidden>Ver mais</button></div>`);
+    <ul class="feed" id="posts"></ul>
+    ${botaoMais(`usuario=${pid}`, true)}`);
   const n = await carregarRegistros($('#posts'), `usuario=${pid}`, { semNome: true });
   if (!n) $('#posts').outerHTML = paraHtml(h`<p class="vazio">Nenhum registro ainda.${eu ? h` <a href="#/registrar">Registrar questões</a>` : ''}</p>`);
 }
@@ -885,6 +936,7 @@ async function telaGrupos() {
     <h2 class="titulo-secao">Criar grupo</h2>
     <form data-form="novo-grupo" class="formulario" novalidate>
       <label class="campo"><span>Nome do grupo</span><input name="nome" required maxlength="60" autocomplete="off" placeholder="Ex.: Amigas da faculdade"></label>
+      <label class="campo"><span>Meta mensal por pessoa</span><input name="meta" type="number" inputmode="numeric" min="1" value="1000"><small>Questões por mês. Dá para mudar depois; deixe em branco para não ter meta.</small></label>
       <p class="nota">Você vira dono do grupo: pode criar desafios e recebe um código para convidar os amigos. As suas questões contam em todos os grupos de que você participa.</p>
       <div class="botoes"><button type="submit" class="botao primario">Criar grupo</button></div>
     </form>`);
@@ -907,6 +959,12 @@ async function telaGrupo(par, id) {
     <div class="botoes">
       <button type="button" class="botao secundario" data-acao="escolher-grupo" data-id="${g.id}" data-ir="#/ranking">Ver ranking</button>
       <button type="button" class="botao secundario" data-acao="escolher-grupo" data-id="${g.id}" data-ir="#/desafios">Desafios</button>
+    </div>
+    <div class="meta-grupo">
+      ${ICO.desafio}
+      <p><strong>${g.meta_mensal ? `Meta de ${fmtNum(g.meta_mensal)} questões por mês` : 'Sem meta mensal'}</strong>
+      <small>${g.meta_mensal ? 'Por pessoa, de 1º ao último dia do mês. Aparece na aba Mês do ranking.' : 'Quem é dono do grupo pode definir uma.'}</small></p>
+      ${dono ? h`<button type="button" class="botao texto" data-acao="abrir-meta">Mudar</button>` : ''}
     </div>
     <h2 class="titulo-secao">Pessoas (${fmtNum(g.membros.length)})</h2>
     <ul class="membros">
@@ -1046,11 +1104,17 @@ const FORMS = {
     await entrarNoGrupo(form.codigo.value);
   },
   async 'novo-grupo'(form) {
-    const g = await api('POST', '/api/grupos', { nome: form.nome.value });
+    const g = await api('POST', '/api/grupos', { nome: form.nome.value, meta_mensal: form.meta.value === '' ? null : form.meta.value });
     escolherGrupo(g.id);
     await atualizarGrupos();
     aviso('Grupo criado! Agora convide os amigos com o código.');
     ir(`#/grupo/${g.id}`);
+  },
+  async 'meta-grupo'(form) {
+    await api('PUT', `/api/grupos/${form.dataset.id}`, { meta_mensal: form.meta.value === '' ? null : form.meta.value });
+    form.closest('dialog').close();
+    aviso(form.meta.value ? 'Meta salva.' : 'Meta tirada.');
+    await recarregar();
   },
   async 'renomear-grupo'(form) {
     await api('PUT', `/api/grupos/${form.dataset.id}`, { nome: form.nome.value });
@@ -1198,6 +1262,15 @@ const ACOES = {
     abrirJanela(h`<h2>Nome do grupo</h2>
       <form data-form="renomear-grupo" data-id="${g.id}" novalidate>
         <label class="campo"><span>Nome</span><input name="nome" required maxlength="60" value="${g.nome}" autocomplete="off"></label>
+        <div class="botoes botoes-coluna"><button type="submit" class="botao primario">Salvar</button><button type="button" class="botao texto" data-acao="fechar-janela">Cancelar</button></div>
+      </form>`);
+  },
+  'abrir-meta'() {
+    const g = telaGrupo.dados;
+    abrirJanela(h`<h2>Meta mensal</h2>
+      <p>Quantas questões cada pessoa deve fazer por mês. Conta de 1º ao último dia do mês.</p>
+      <form data-form="meta-grupo" data-id="${g.id}" novalidate>
+        <label class="campo"><span>Questões por mês</span><input name="meta" type="number" inputmode="numeric" min="1" value="${g.meta_mensal || ''}" placeholder="Sem meta"></label>
         <div class="botoes botoes-coluna"><button type="submit" class="botao primario">Salvar</button><button type="button" class="botao texto" data-acao="fechar-janela">Cancelar</button></div>
       </form>`);
   },

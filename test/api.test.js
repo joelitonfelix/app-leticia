@@ -104,7 +104,7 @@ test('primeiro acesso cria a administradora (e o primeiro grupo) uma vez só', a
   assert.match(CODIGO, /^[A-Z2-9]{6}$/);
   r = await leticia.get('/api/eu');
   assert.equal(r.dados.eu.perfil, 'admin');
-  assert.deepEqual(r.dados.grupos.map((g) => `${g.nome}:${g.papel}:${g.membros}`), ['Cursinho:dono:1']);
+  assert.deepEqual(r.dados.grupos.map((g) => `${g.nome}:${g.papel}:${g.membros}:${g.meta_mensal}`), ['Cursinho:dono:1:1000']);
   r = await cliente().post('/api/primeiro-acesso', { usuario: 'outra', nome: 'Outra', senha: 'senha-forte-1' });
   assert.equal(r.status, 409);
 });
@@ -203,6 +203,29 @@ test('ranking de 7 dias, 30 dias e do desafio', async () => {
   assert.deepEqual(r.dados.linhas.map((l) => `${l.nome}:${l.questoes}`), ['Letícia:70', 'Bruno:50', 'Ana:40']);
   assert.equal(r.dados.desafio.meta, 1000);
 
+  // Mês do calendário, com a meta mensal do grupo (1000 por padrão; o dono muda ou tira).
+  r = await ana.get(`/api/ranking?grupo=${G}&periodo=mes`);
+  assert.equal(r.dados.meta, 1000);
+  assert.equal(r.dados.de, `${HOJE.slice(0, 7)}-01`);
+  assert.equal(r.dados.ate.slice(0, 7), HOJE.slice(0, 7));
+  assert.equal(somarDias(r.dados.ate, 1).slice(8), '01');
+  const noMes = r.dados.linhas.find((l) => l.nome === 'Ana').questoes;
+  assert.equal(noMes, [[40, HOJE], [20, somarDias(HOJE, -3)], [100, somarDias(HOJE, -10)]]
+    .filter(([, d]) => d.slice(0, 7) === HOJE.slice(0, 7)).reduce((s, [q]) => s + q, 0));
+  r = await ana.put(`/api/grupos/${G}`, { meta_mensal: 500 });
+  assert.equal(r.status, 403);
+  r = await leticia.put(`/api/grupos/${G}`, { meta_mensal: 1500 });
+  assert.equal(r.status, 200);
+  r = await ana.get(`/api/ranking?grupo=${G}&periodo=mes`);
+  assert.equal(r.dados.meta, 1500);
+  r = await leticia.put(`/api/grupos/${G}`, { meta_mensal: 0 });
+  assert.equal(r.status, 400);
+  r = await leticia.put(`/api/grupos/${G}`, { meta_mensal: null });
+  r = await ana.get(`/api/ranking?grupo=${G}&periodo=mes`);
+  assert.equal(r.dados.meta, null);
+  await leticia.put(`/api/grupos/${G}`, { meta_mensal: 1000 });
+  assert.equal((await ana.get(`/api/grupos/${G}`)).dados.nome, 'Cursinho'); // o nome não mudou
+
   r = await bruno.get(`/api/ranking?grupo=${G}&periodo=999`);
   assert.equal(r.status, 400);
 });
@@ -234,8 +257,9 @@ test('grupos: convite, cadastro, vários grupos e privacidade', async () => {
   assert.equal(r.dados.eu.trocar_senha, false);
 
   // Carla cria um segundo grupo e convida a Dani, que não está no Cursinho.
-  r = await carla.post('/api/grupos', { nome: 'Faculdade' });
+  r = await carla.post('/api/grupos', { nome: 'Faculdade', meta_mensal: 600 });
   assert.equal(r.status, 200);
+  assert.equal(r.dados.meta_mensal, 600);
   const G2 = r.dados.id;
   r = await dani.post('/api/cadastro', { codigo: r.dados.codigo, nome: 'Dani', usuario: 'dani', senha: 'senha-da-dani' });
   assert.equal(r.status, 200);
@@ -409,8 +433,21 @@ test('paginação do mural', async () => {
   assert.equal(r.dados.registros.length, 20);
   assert.equal(r.dados.mais, true);
   const ultimo = r.dados.registros[19].id;
-  r = await ana.get(`/api/registros?antes=${ultimo}`);
-  assert.ok(r.dados.registros.every((x) => x.id < ultimo));
+  assert.ok(r.dados.proximo);
+  const vistos = new Set(r.dados.registros.map((x) => x.id));
+  let todos = r.dados.registros;
+  r = await ana.get(`/api/registros?antes=${r.dados.proximo}`);
+  assert.ok(r.dados.registros.every((x) => !vistos.has(x.id)));
+  todos = todos.concat(r.dados.registros);
+  // Em ordem do dia estudado (o mais novo primeiro).
+  assert.deepEqual(todos.map((x) => x.dia), [...todos.map((x) => x.dia)].sort().reverse());
+  assert.ok(ultimo);
+  r = await ana.get('/api/registros?antes=99');
+  assert.equal(r.status, 400);
+  // Feed de um período (como o de um desafio).
+  r = await ana.get(`/api/registros?grupo=${G}&de=${somarDias(HOJE, -5)}&ate=${somarDias(HOJE, -1)}`);
+  assert.ok(r.dados.registros.length >= 2);
+  assert.ok(r.dados.registros.every((x) => x.dia >= somarDias(HOJE, -5) && x.dia <= somarDias(HOJE, -1)));
 });
 
 test('só quem registrou altera; quem registrou ou a administradora exclui', async () => {

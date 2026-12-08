@@ -19,6 +19,7 @@ const MAX_FOTO_PERFIL = 2 * 1024 * 1024;
 // Versão da foto de perfil (para o endereço da imagem); null quando a pessoa não tem foto.
 const FOTO_V = (t) => `(extract(epoch from ${t}.foto_em) * 1000)::bigint as foto_v`;
 const MAX_GRUPOS = 30; // grupos por pessoa
+const META_MENSAL_PADRAO = 1000;
 // Códigos de convite: 6 letras e números, sem os que se confundem (0/O, 1/I/L).
 const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const TAM_CODIGO = 6;
@@ -111,7 +112,7 @@ const VISIVEL = (coluna) => `(${coluna} = $1 or exists(
    where m1.usuario_id = $1 and m2.usuario_id = ${coluna}))`;
 
 const SELECT_GRUPOS = `
-  select g.id, g.nome, g.codigo, m.papel,
+  select g.id, g.nome, g.codigo, g.meta_mensal, m.papel,
          (select count(*) from membros x join usuarios u on u.id = x.usuario_id where x.grupo_id = g.id and u.ativo) as membros
     from membros m join grupos g on g.id = m.grupo_id
    where m.usuario_id = $1
@@ -198,12 +199,12 @@ function criarApp(pool) {
   });
 
   // Cria um grupo com um código de convite novo e põe a pessoa como dona.
-  async function criarGrupo(c, nome, donoId) {
+  async function criarGrupo(c, nome, donoId, meta = META_MENSAL_PADRAO) {
     for (let tentativa = 0; tentativa < 10; tentativa++) {
       const codigo = gerarCodigo();
       const { rows } = await c.query(
-        'insert into grupos (nome, codigo, criado_por) values ($1,$2,$3) on conflict (codigo) do nothing returning id, codigo',
-        [nome, codigo, donoId],
+        'insert into grupos (nome, codigo, criado_por, meta_mensal) values ($1,$2,$3,$4) on conflict (codigo) do nothing returning id, codigo, meta_mensal',
+        [nome, codigo, donoId, meta],
       );
       if (rows[0]) {
         await c.query(`insert into membros (grupo_id, usuario_id, papel) values ($1,$2,'dono')`, [rows[0].id, donoId]);
@@ -214,6 +215,14 @@ function criarApp(pool) {
   }
 
   const nomeGrupo = (v, obrigatorio = true) => texto(v, { max: 60, obrigatorio, nome: 'o nome do grupo' });
+  // Meta mensal: vazio = sem meta. Sem o campo no pedido, vale o padrão (1000).
+  function metaMensal(v) {
+    if (v === undefined) return META_MENSAL_PADRAO;
+    if (v === null || v === '') return null;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n <= 0 || n > 1_000_000) throw new Erro(400, 'A meta mensal precisa ser um número inteiro maior que zero.');
+    return n;
+  }
 
   // Primeiro acesso: cria o administrador. Só funciona enquanto não existir nenhum usuário.
   api.post('/primeiro-acesso', async (req, res) => {
@@ -370,9 +379,10 @@ function criarApp(pool) {
 
   api.post('/grupos', async (req, res) => {
     const nome = nomeGrupo(req.body.nome);
+    const meta = metaMensal(req.body.meta_mensal);
     const g = await transacao(pool, async (c) => {
       if ((await quantosGrupos(c, req.eu.id)) >= MAX_GRUPOS) throw new Erro(409, `Dá para participar de até ${MAX_GRUPOS} grupos.`);
-      return criarGrupo(c, nome, req.eu.id);
+      return criarGrupo(c, nome, req.eu.id, meta);
     });
     res.json(g);
   });
@@ -395,7 +405,7 @@ function criarApp(pool) {
   api.get('/grupos/:id', async (req, res) => {
     const id = inteiro(req.params.id);
     const papel = await exigirMembro(req.eu, id);
-    const { rows: g } = await pool.query('select id, nome, codigo, criado_em from grupos where id = $1', [id]);
+    const { rows: g } = await pool.query('select id, nome, codigo, meta_mensal, criado_em from grupos where id = $1', [id]);
     const { rows: membros } = await pool.query(
       `select u.id, u.nome, ${FOTO_V('u')}, m.papel, m.entrou_em
          from membros m join usuarios u on u.id = m.usuario_id
@@ -409,7 +419,9 @@ function criarApp(pool) {
   api.put('/grupos/:id', async (req, res) => {
     const id = inteiro(req.params.id);
     await exigirDono(req.eu, id);
-    await pool.query('update grupos set nome = $2 where id = $1', [id, nomeGrupo(req.body.nome)]);
+    // Muda só o que veio no pedido: o nome, a meta mensal, ou os dois.
+    if ('nome' in req.body) await pool.query('update grupos set nome = $2 where id = $1', [id, nomeGrupo(req.body.nome)]);
+    if ('meta_mensal' in req.body) await pool.query('update grupos set meta_mensal = $2 where id = $1', [id, metaMensal(req.body.meta_mensal)]);
     res.json({ ok: true });
   });
 
@@ -565,22 +577,30 @@ function criarApp(pool) {
   });
 
   // ---------- ranking ----------
-  // ?grupo=id e periodo: 7 (últimos 7 dias, contando hoje), 30 (últimos 30 dias) ou desafio (com ?desafio=id).
+  // ?grupo=id e periodo: 7 (últimos 7 dias, contando hoje), 30 (últimos 30 dias), mes (o mês do calendário,
+  // com a meta mensal do grupo) ou desafio (com ?desafio=id).
   // As questões de cada pessoa contam em todos os grupos de que ela participa.
   api.get('/ranking', async (req, res) => {
     const grupo = inteiro(req.query.grupo);
     await exigirMembro(req.eu, grupo);
     const h = hoje();
     const periodo = String(req.query.periodo || '7');
-    let de, ate, desafio = null;
+    let de, ate, desafio = null, meta = null;
     if (periodo === '7' || periodo === '30') {
       ate = h;
       de = somarDias(h, -(Number(periodo) - 1));
+    } else if (periodo === 'mes') {
+      const [a, m] = h.split('-').map(Number);
+      de = `${h.slice(0, 7)}-01`;
+      ate = somarDias(m === 12 ? `${a + 1}-01-01` : `${a}-${String(m + 1).padStart(2, '0')}-01`, -1);
+      const { rows: gs } = await pool.query('select meta_mensal from grupos where id = $1', [grupo]);
+      meta = gs[0].meta_mensal;
     } else if (periodo === 'desafio') {
       desafio = await buscarDesafio(inteiro(req.query.desafio));
       if (desafio.grupo_id !== grupo) throw new Erro(404, 'Desafio não encontrado.');
       de = desafio.inicio;
       ate = desafio.fim;
+      meta = desafio.meta;
     } else {
       throw new Erro(400, 'Período inválido.');
     }
@@ -607,7 +627,7 @@ function criarApp(pool) {
       r.posicao = pos;
     });
     const total = rows.reduce((s, r) => s + r.questoes, 0);
-    res.json({ grupo, periodo, de, ate, hoje: h, desafio, total, linhas: rows });
+    res.json({ grupo, periodo, de, ate, hoje: h, desafio, meta, total, linhas: rows });
   });
 
   // ---------- pessoas ----------
@@ -664,15 +684,26 @@ function criarApp(pool) {
       filtros.push(`r.usuario_id in (select usuario_id from membros where grupo_id = $${params.length})`);
     }
     if (req.query.usuario) { params.push(inteiro(req.query.usuario)); filtros.push(`r.usuario_id = $${params.length}`); }
-    if (req.query.antes) { params.push(inteiro(req.query.antes)); filtros.push(`r.id < $${params.length}`); }
+    // ?de= e ?ate=: só os dias do período (o feed de um desafio).
+    if (req.query.de) { params.push(data(req.query.de, 'o início')); filtros.push(`r.dia >= $${params.length}`); }
+    if (req.query.ate) { params.push(data(req.query.ate, 'o fim')); filtros.push(`r.dia <= $${params.length}`); }
+    // Ordem do feed: o dia estudado, do mais novo para o mais antigo. ?antes=AAAA-MM-DD_id continua de onde parou.
+    if (req.query.antes) {
+      const m = /^(\d{4}-\d{2}-\d{2})_(\d+)$/.exec(String(req.query.antes));
+      if (!m || !dataValida(m[1])) throw new Erro(400, 'Pedido inválido.');
+      params.push(m[1], Number(m[2]));
+      filtros.push(`(r.dia, r.id) < ($${params.length - 1}::date, $${params.length})`);
+    }
     params.push(POR_PAGINA + 1);
     const { rows } = await pool.query(
       `${SELECT_REGISTRO} where ${filtros.join(' and ')}
-        order by r.id desc limit $${params.length}`,
+        order by r.dia desc, r.id desc limit $${params.length}`,
       params,
     );
     const mais = rows.length > POR_PAGINA;
-    res.json({ registros: rows.slice(0, POR_PAGINA), mais });
+    const pagina = rows.slice(0, POR_PAGINA);
+    const ultimo = pagina[pagina.length - 1];
+    res.json({ registros: pagina, mais, proximo: mais ? `${ultimo.dia}_${ultimo.id}` : null });
   });
 
   async function buscarRegistro(db, eu, id) {
