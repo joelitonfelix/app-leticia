@@ -1013,10 +1013,10 @@ async function telaUsuarios() {
         <option value="participante">Participante: registra questões e vê o ranking</option>
         <option value="admin">Administrador: também cuida das contas e senhas</option>
       </select></label>
-      <label class="campo"><span>Já entra no grupo</span><select name="grupo">
-        ${E.grupos.map((g) => h`<option value="${g.id}" ${grupoAtual() && g.id === grupoAtual().id ? cru('selected') : ''}>${g.nome}</option>`)}
-        <option value="">Nenhum (entra depois com um código)</option>
-      </select></label>
+      <label class="campo"><span>Já entra em algum grupo?</span><select name="grupo">
+        <option value="" selected>Nenhum (entra depois com o código do grupo)</option>
+        ${E.grupos.map((g) => h`<option value="${g.id}">${g.nome}</option>`)}
+      </select><small>Escolha um grupo só se a pessoa deve entrar nele agora.</small></label>
       ${campoSenha('senha', 'Senha provisória', 'new-password', `No mínimo ${E.senhaMin} caracteres. A pessoa é obrigada a trocar no primeiro acesso.`)}
       <div class="botoes"><button type="submit" class="botao primario">Cadastrar</button></div>
     </form>`);
