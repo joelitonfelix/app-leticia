@@ -82,6 +82,7 @@ const ICO = {
   compartilhar: svg('<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M12 3v13M7 8l5-5 5 5"/>'),
   trofeu: svg('<path d="M8 21h8M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3"/>'),
   engrenagem: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+  editar: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>'),
   camera: svg('<path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>'),
 };
 
@@ -115,6 +116,15 @@ function quandoDesafio(d) {
   return falta === 0 ? 'último dia hoje' : (falta === 1 ? 'falta 1 dia' : `faltam ${falta} dias`);
 }
 // Barra da esquerda (computador e tablet): os meus desafios e o atalho para criar um.
+// Ícone do desafio: foto, emoji com cor de fundo, ou a bandeirinha padrão.
+const EMOJIS_DESAFIO = ['📚', '🧠', '🎯', '🏆', '🔥', '⚡', '🐀', '✏️', '📝', '🎓', '🩺', '⚖️', '💻', '🧪', '📐', '🌎', '💪', '🚀', '⭐', '🦉'];
+const CORES_DESAFIO = [['roxo', 'Roxo'], ['azul', 'Azul'], ['verde', 'Verde'], ['amarelo', 'Amarelo'], ['laranja', 'Laranja'], ['rosa', 'Rosa'], ['vermelho', 'Vermelho'], ['cinza', 'Cinza']];
+function iconeDesafio(g, classe = '') {
+  if (g.icone_v) return h`<span class="ico-desafio ico-desafio-foto ${classe}" aria-hidden="true"><img src="/api/grupos/${g.id}/icone?v=${g.icone_v}" alt=""></span>`;
+  if (g.icone_emoji) return h`<span class="ico-desafio cor-${g.icone_cor || 'roxo'} ${classe}" aria-hidden="true">${g.icone_emoji}</span>`;
+  return h`<span class="ico-desafio ico-desafio-padrao ${classe}" aria-hidden="true">${ICO.desafio}</span>`;
+}
+
 function blocoLateral() {
   const aberto = location.hash.match(/^#\/grupo\/(\d+)/);
   const ranking = location.hash.startsWith('#/ranking') || location.hash.startsWith('#/mural');
@@ -122,7 +132,7 @@ function blocoLateral() {
   return h`
     <p class="nav-titulo">Meus desafios</p>
     ${E.grupos.length ? h`<ul>${E.grupos.map((g) => h`<li><a class="nav-desafio ${g.situacao === 'encerrado' ? 'nav-encerrado' : ''}" href="${linkDesafio(g)}" ${g.id === atual ? cru('aria-current="page"') : ''}>
-      ${ICO.desafio}<span><strong>${g.nome}</strong><small>${quandoDesafio(g)} · ${plural(g.membros, 'pessoa', 'pessoas')}</small></span></a></li>`)}</ul>`
+      ${iconeDesafio(g)}<span><strong>${g.nome}</strong><small>${quandoDesafio(g)} · ${plural(g.membros, 'pessoa', 'pessoas')}</small></span></a></li>`)}</ul>`
       : h`<p class="nav-vazio">Você ainda não está em nenhum desafio.</p>`}
     <a class="nav-criar" href="#/grupos">${ICO.nova}<span>Criar desafio</span></a>`;
 }
@@ -237,7 +247,7 @@ function moldura(rota, { titulo, voltar, conteudo }) {
 function trocaGrupo() {
   const atual = grupoAtual();
   return h`<div class="grupos-chips" role="group" aria-label="Desafio">
-    ${E.grupos.map((g) => h`<button type="button" class="chip" data-acao="escolher-grupo" data-id="${g.id}" aria-pressed="${g.id === atual.id ? 'true' : 'false'}">${g.nome}</button>`)}
+    ${E.grupos.map((g) => h`<button type="button" class="chip" data-acao="escolher-grupo" data-id="${g.id}" aria-pressed="${g.id === atual.id ? 'true' : 'false'}">${g.icone_v || g.icone_emoji ? iconeDesafio(g, 'ico-desafio-mini') : ''}${g.nome}</button>`)}
     <a class="chip chip-mais" href="#/grupos">${ICO.nova}<span>Desafio</span></a>
   </div>`;
 }
@@ -1007,7 +1017,7 @@ async function telaGrupos() {
   pintar(h`
     ${E.grupos.length ? h`<ul class="cartoes">
       ${E.grupos.map((g) => h`<li class="cartao cartao-${g.situacao}">
-        <div class="cartao-topo"><strong>${g.nome}</strong><span class="etiqueta">${SITUACAO_DESAFIO[g.situacao]}</span></div>
+        <div class="cartao-topo">${iconeDesafio(g)}<strong>${g.nome}</strong><span class="etiqueta">${SITUACAO_DESAFIO[g.situacao]}</span></div>
         <p class="suave">${textoDatas(g)}${g.meta ? ` · meta de ${fmtNum(g.meta)}` : ''} · ${plural(g.membros, 'pessoa', 'pessoas')} · código <span class="codigo-curto">${g.codigo}</span></p>
         <div class="botoes">
           <button type="button" class="botao secundario" data-acao="escolher-grupo" data-id="${g.id}" data-ir="#/ranking?periodo=desafio">Ver ranking</button>
@@ -1044,7 +1054,7 @@ async function telaGrupo(par, id) {
       <div class="botoes"><button type="button" class="botao claro" data-acao="convidar" data-codigo="${g.codigo}" data-nome="${g.nome}">${ICO.compartilhar} Convidar amigos</button></div>
     </section>
     <div class="meta-grupo">
-      ${ICO.desafio}
+      ${dono ? h`<button type="button" class="icone-botao" data-acao="icone-desafio" aria-label="Trocar o ícone do desafio">${iconeDesafio(g, 'ico-desafio-grande')}<span class="icone-lapis">${ICO.editar}</span></button>` : iconeDesafio(g, 'ico-desafio-grande')}
       <p><strong>${textoDatas(g)}</strong>
       <small>${SITUACAO_DESAFIO[g.situacao]} · ${quandoDesafio(g)} · ${g.meta ? `meta de ${fmtNum(g.meta)} questões por pessoa` : 'sem meta'}</small></p>
       ${dono ? h`<button type="button" class="botao texto" data-acao="editar-desafio">Alterar</button>` : ''}
@@ -1068,6 +1078,7 @@ async function telaGrupo(par, id) {
       <h2 class="titulo-secao">Ajustes do desafio</h2>
       <div class="botoes">
         <button type="button" class="botao secundario" data-acao="editar-desafio">Nome, datas e meta</button>
+        <button type="button" class="botao secundario" data-acao="icone-desafio">Ícone do desafio</button>
         <button type="button" class="botao secundario" data-acao="novo-codigo">Gerar código novo</button>
         <button type="button" class="botao secundario perigo" data-acao="excluir-grupo">Excluir desafio</button>
       </div>` : ''}
@@ -1207,6 +1218,16 @@ const FORMS = {
     await api('PUT', `/api/grupos/${form.dataset.id}`, lerDesafio(form));
     form.closest('dialog').close();
     aviso('Desafio alterado.');
+    await atualizarGrupos();
+    await recarregar();
+  },
+  async 'icone-desafio'(form) {
+    const emoji = emojiEscolhido(form);
+    if (!emoji) throw new Error('Escolha um emoji.');
+    const cor = (form.querySelector('input[name="cor"]:checked') || {}).value || 'roxo';
+    await api('PUT', `/api/grupos/${form.dataset.id}/icone`, { emoji, cor });
+    form.closest('dialog').close();
+    aviso('Ícone do desafio salvo.');
     await atualizarGrupos();
     await recarregar();
   },
@@ -1427,6 +1448,39 @@ const ACOES = {
     aviso('Registro excluído.');
     ir('#/mural');
   },
+  'icone-desafio'() {
+    const g = telaGrupo.dados;
+    const temIcone = g.icone_v || g.icone_emoji;
+    const emojiAtual = g.icone_emoji || '📚';
+    const corAtual = g.icone_cor || 'roxo';
+    abrirJanela(h`<h2>Ícone do desafio</h2>
+      <form data-form="icone-desafio" data-id="${g.id}" novalidate>
+        <div class="icone-previa" id="icone-previa">${temIcone ? iconeDesafio(g, 'ico-desafio-gigante') : iconeDesafio({ icone_emoji: emojiAtual, icone_cor: corAtual }, 'ico-desafio-gigante')}</div>
+        <fieldset class="escolha-emoji"><legend>Escolha um emoji</legend>
+          <div class="grade-emoji">${EMOJIS_DESAFIO.map((e) => h`<label><input type="radio" name="emoji" value="${e}" class="so-leitor" data-acao-mudar="previa-icone" ${e === emojiAtual ? cru('checked') : ''}><span>${e}</span></label>`)}</div>
+        </fieldset>
+        <label class="campo"><span>Ou digite outro emoji</span><input name="outro" maxlength="16" autocomplete="off" placeholder="Ex.: 🦊" data-acao-mudar="previa-icone" ${EMOJIS_DESAFIO.includes(emojiAtual) ? '' : cru(`value="${esc(emojiAtual)}"`)}></label>
+        <fieldset class="escolha-cor"><legend>Cor de fundo</legend>
+          <div class="grade-cor">${CORES_DESAFIO.map(([c, nome]) => h`<label title="${nome}"><input type="radio" name="cor" value="${c}" class="so-leitor" data-acao-mudar="previa-icone" ${c === corAtual ? cru('checked') : ''}><span class="cor-${c}" aria-label="${nome}"></span></label>`)}</div>
+        </fieldset>
+        <div class="botoes botoes-coluna">
+          <button type="submit" class="botao primario">Usar este emoji</button>
+          <label class="botao secundario">
+            <input type="file" accept="image/*" class="so-leitor" data-acao-mudar="icone-foto" data-id="${g.id}">
+            ${ICO.camera}<span>Usar uma foto</span>
+          </label>
+          ${temIcone ? h`<button type="button" class="botao texto perigo" data-acao="tirar-icone" data-id="${g.id}">Voltar ao ícone padrão</button>` : ''}
+          <button type="button" class="botao texto" data-acao="fechar-janela">Cancelar</button>
+        </div>
+      </form>`);
+  },
+  async 'tirar-icone'(el) {
+    await api('DELETE', `/api/grupos/${el.dataset.id}/icone`);
+    el.closest('dialog').close();
+    aviso('O desafio voltou ao ícone padrão.');
+    await atualizarGrupos();
+    await recarregar();
+  },
   'editar-desafio'() {
     const g = telaGrupo.dados;
     abrirJanela(h`<h2>Alterar desafio</h2>
@@ -1471,7 +1525,30 @@ const ACOES = {
 };
 
 // Ações disparadas quando um campo muda (select de desafio, escolha de foto).
+const emojiEscolhido = (form) => form.outro.value.trim() || (form.querySelector('input[name="emoji"]:checked') || {}).value || '';
 const MUDANCAS = {
+  'previa-icone'(el) {
+    const form = el.closest('form');
+    if (el.name === 'emoji') form.outro.value = '';
+    const cor = (form.querySelector('input[name="cor"]:checked') || {}).value || 'roxo';
+    const emoji = emojiEscolhido(form);
+    $('#icone-previa').innerHTML = paraHtml(emoji ? iconeDesafio({ icone_emoji: emoji, icone_cor: cor }, 'ico-desafio-gigante') : iconeDesafio({}, 'ico-desafio-gigante'));
+  },
+  async 'icone-foto'(el) {
+    const arquivo = el.files[0];
+    if (!arquivo) return;
+    const rotulo = el.parentElement.querySelector('span');
+    rotulo.textContent = 'Enviando…';
+    try {
+      const fd = new FormData();
+      fd.append('foto', await recortarQuadrado(await carregarImagem(arquivo), 256, 0.85), 'icone.jpg');
+      await api('PUT', `/api/grupos/${el.dataset.id}/icone/foto`, fd);
+    } finally { el.value = ''; rotulo.textContent = 'Usar uma foto'; }
+    el.closest('dialog').close();
+    aviso('Ícone do desafio salvo.');
+    await atualizarGrupos();
+    await recarregar();
+  },
   async 'foto-perfil'(el) {
     const arquivo = el.files[0];
     if (!arquivo) return;

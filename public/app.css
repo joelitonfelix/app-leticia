@@ -679,3 +679,40 @@ a.marca { color: var(--texto); text-decoration: none; }
 .faixa-email span { flex: 1; display: flex; flex-direction: column; gap: .1rem; }
 .faixa-email small { color: var(--suave); }
 .faixa-email > svg:last-child { width: 18px; height: 18px; flex: none; color: var(--suave); }
+
+/* ---------- ícone do desafio ---------- */
+.ico-desafio { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; font-size: 1.05rem; line-height: 1; overflow: hidden; }
+.ico-desafio img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ico-desafio-padrao { background: var(--roxo-fundo); color: var(--roxo-medio); }
+.ico-desafio-padrao .ico { width: 55%; height: 55%; }
+.ico-desafio-mini { width: 22px; height: 22px; border-radius: 7px; font-size: .8rem; margin-right: .45rem; }
+.ico-desafio-grande { width: 56px; height: 56px; border-radius: 16px; font-size: 1.9rem; }
+.ico-desafio-gigante { width: 104px; height: 104px; border-radius: 28px; font-size: 3.4rem; box-shadow: 0 0 40px rgba(133, 56, 253, .35); }
+.cor-roxo { background: var(--degrade); }
+.cor-azul { background: linear-gradient(135deg, #1d4ed8, #60a5fa); }
+.cor-verde { background: linear-gradient(135deg, #15803d, #4ade80); }
+.cor-amarelo { background: linear-gradient(135deg, #d99a0b, #fde68a); }
+.cor-laranja { background: linear-gradient(135deg, #ea580c, #fdba74); }
+.cor-rosa { background: linear-gradient(135deg, #db2777, #f9a8d4); }
+.cor-vermelho { background: linear-gradient(135deg, #b91c1c, #f87171); }
+.cor-cinza { background: linear-gradient(135deg, #2a2a2a, #5a5a5a); }
+.chip { display: inline-flex; align-items: center; }
+.nav-desafio .ico-desafio { width: 28px; height: 28px; border-radius: 9px; font-size: .95rem; }
+.cartao-topo { align-items: center; }
+.cartao-topo .ico-desafio { margin-right: -.4rem; }
+.cartao-topo strong { flex: 1; }
+.meta-grupo { align-items: center; }
+.icone-botao { position: relative; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 16px; flex: none; }
+.icone-lapis { position: absolute; right: -6px; bottom: -6px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--cartao-3); border: 1px solid var(--linha); color: var(--texto); }
+.icone-lapis .ico { width: 13px; height: 13px; }
+.icone-previa { display: grid; place-items: center; padding: .6rem 0 1.2rem; }
+.escolha-emoji, .escolha-cor { border: 0; padding: 0; margin: 0 0 1rem; }
+.escolha-emoji legend, .escolha-cor legend { color: var(--suave); font-size: .9rem; margin-bottom: .5rem; }
+.grade-emoji { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; }
+.grade-emoji label span { display: grid; place-items: center; height: 46px; border-radius: 12px; background: var(--cartao-2); border: 1px solid var(--linha); font-size: 1.45rem; cursor: pointer; }
+.grade-emoji input:checked + span { border-color: var(--roxo); background: var(--roxo-fundo); box-shadow: 0 0 0 1px var(--roxo); }
+.grade-emoji input:focus-visible + span, .grade-cor input:focus-visible + span { outline: 2px solid var(--roxo-medio); outline-offset: 2px; }
+.grade-cor { display: flex; flex-wrap: wrap; gap: .55rem; }
+.grade-cor label span { display: block; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
+.grade-cor input:checked + span { border-color: #fff; box-shadow: 0 0 0 2px var(--roxo); }

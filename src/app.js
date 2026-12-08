@@ -142,8 +142,13 @@ const VISIVEL = (coluna) => `(${coluna} = $1 or exists(
 // Os desafios: cada um tem nome, código de convite, início, fim, meta total (opcional) e participantes.
 // No banco, a tabela continua se chamando grupos. $2 é o dia de hoje.
 const SITUACAO = (t) => `case when $2::date < ${t}.inicio then 'futuro' when $2::date > ${t}.fim then 'encerrado' else 'andamento' end as situacao`;
+// Ícone do desafio: emoji e cor, e a versão da foto (null quando não tem foto).
+const ICONE = (t) => `${t}.icone_emoji, ${t}.icone_cor, case when ${t}.icone is not null then (extract(epoch from ${t}.icone_em) * 1000)::bigint end as icone_v`;
+const CORES_ICONE = ['roxo', 'azul', 'verde', 'amarelo', 'laranja', 'rosa', 'vermelho', 'cinza'];
+const MAX_ICONE = 1024 * 1024;
+
 const SELECT_GRUPOS = `
-  select g.id, g.nome, g.codigo, g.inicio, g.fim, g.meta, ${SITUACAO('g')}, m.papel,
+  select g.id, g.nome, g.codigo, g.inicio, g.fim, g.meta, ${SITUACAO('g')}, m.papel, ${ICONE('g')},
          (select count(*) from membros x join usuarios u on u.id = x.usuario_id where x.grupo_id = g.id and u.ativo) as membros
     from membros m join grupos g on g.id = m.grupo_id
    where m.usuario_id = $1
@@ -302,7 +307,7 @@ function criarApp(pool, { correio = criarCorreio() } = {}) {
     if (!limiteConvite.permitido(req.ip)) throw new Erro(429, 'Muitas tentativas. Aguarde alguns minutos.');
     const codigo = normalizarCodigo(req.params.codigo);
     const { rows } = codigo ? await pool.query(
-      `select g.nome, g.inicio, g.fim, g.meta, (select count(*) from membros m join usuarios u on u.id = m.usuario_id where m.grupo_id = g.id and u.ativo) as membros
+      `select g.nome, g.inicio, g.fim, g.meta, g.icone_emoji, g.icone_cor, (select count(*) from membros m join usuarios u on u.id = m.usuario_id where m.grupo_id = g.id and u.ativo) as membros
          from grupos g where g.codigo = $1`, [codigo]) : { rows: [] };
     if (!rows[0]) throw new Erro(404, 'Código de convite não encontrado. Confira com quem te convidou.');
     res.json({ codigo, ...rows[0] });
@@ -541,7 +546,7 @@ function criarApp(pool, { correio = criarCorreio() } = {}) {
   api.get('/grupos/:id', async (req, res) => {
     const id = inteiro(req.params.id);
     const papel = await exigirMembro(req.eu, id);
-    const { rows: g } = await pool.query(`select g.id, g.nome, g.codigo, g.inicio, g.fim, g.meta, ${SITUACAO('g')}, g.criado_em from grupos g where g.id = $1`, [id, hoje()]);
+    const { rows: g } = await pool.query(`select g.id, g.nome, g.codigo, g.inicio, g.fim, g.meta, ${SITUACAO('g')}, ${ICONE('g')}, g.criado_em from grupos g where g.id = $1`, [id, hoje()]);
     const { rows: membros } = await pool.query(
       `select u.id, u.nome, ${FOTO_V('u')}, m.papel, m.entrou_em
          from membros m join usuarios u on u.id = m.usuario_id
@@ -646,7 +651,7 @@ function criarApp(pool, { correio = criarCorreio() } = {}) {
     await exigirMembro(req.eu, grupo);
     const h = hoje();
     const periodo = String(req.query.periodo || 'desafio');
-    const { rows: gs } = await pool.query(`select g.id, g.nome, g.inicio, g.fim, g.meta, ${SITUACAO('g')} from grupos g where g.id = $1`, [grupo, h]);
+    const { rows: gs } = await pool.query(`select g.id, g.nome, g.inicio, g.fim, g.meta, ${SITUACAO('g')}, ${ICONE('g')} from grupos g where g.id = $1`, [grupo, h]);
     const desafio = gs[0];
     let de, ate, meta = null;
     if (periodo === '7') {
@@ -949,6 +954,57 @@ function criarApp(pool, { correio = criarCorreio() } = {}) {
   });
 
   // A foto de alguém: só de quem está em algum grupo comigo (ou a minha).
+  // ---------- ícone do desafio (só o dono troca; os membros veem) ----------
+  api.put('/grupos/:id/icone', async (req, res) => {
+    const id = inteiro(req.params.id);
+    await exigirDono(req.eu, id);
+    const emoji = String(req.body.emoji || '').trim();
+    const segs = [...new Intl.Segmenter('pt', { granularity: 'grapheme' }).segment(emoji)];
+    if (segs.length !== 1 || emoji.length > 16 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(emoji)) {
+      throw new Erro(400, 'Escolha um emoji (só um).');
+    }
+    const cor = CORES_ICONE.includes(req.body.cor) ? req.body.cor : 'roxo';
+    await pool.query(
+      `update grupos set icone_emoji = $2, icone_cor = $3, icone = null, icone_mime = null, icone_em = clock_timestamp() where id = $1`,
+      [id, emoji, cor]);
+    res.json({ ok: true });
+  });
+
+  const uploadIcone = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ICONE, files: 1, fields: 2 } });
+  api.put('/grupos/:id/icone/foto', (req, res, next) => uploadIcone.single('foto')(req, res, (e) => {
+    if (e && e.code === 'LIMIT_FILE_SIZE') return next(new Erro(413, 'A foto está grande demais.'));
+    if (e) return next(new Erro(400, 'Não foi possível receber a foto.'));
+    next();
+  }), async (req, res) => {
+    const id = inteiro(req.params.id);
+    await exigirDono(req.eu, id);
+    if (!req.file || !req.file.size) throw new Erro(400, 'Escolha uma foto.');
+    const mime = tipoDaImagem(req.file.buffer);
+    if (!mime) throw new Erro(400, 'A foto precisa ser uma imagem JPG, PNG ou WEBP.');
+    await pool.query(
+      `update grupos set icone = $2, icone_mime = $3, icone_emoji = null, icone_cor = null, icone_em = clock_timestamp() where id = $1`,
+      [id, req.file.buffer, mime]);
+    res.json({ ok: true });
+  });
+
+  api.delete('/grupos/:id/icone', async (req, res) => {
+    const id = inteiro(req.params.id);
+    await exigirDono(req.eu, id);
+    await pool.query(`update grupos set icone = null, icone_mime = null, icone_emoji = null, icone_cor = null, icone_em = null where id = $1`, [id]);
+    res.json({ ok: true });
+  });
+
+  api.get('/grupos/:id/icone', async (req, res) => {
+    const id = inteiro(req.params.id);
+    await exigirMembro(req.eu, id);
+    const { rows } = await pool.query('select icone, icone_mime from grupos where id = $1', [id]);
+    if (!rows[0] || !rows[0].icone) throw new Erro(404, 'Ícone não encontrado.');
+    res.setHeader('Content-Type', rows[0].icone_mime);
+    res.setHeader('Cache-Control', 'private, max-age=31536000');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(rows[0].icone);
+  });
+
   api.get('/usuarios/:id/foto', async (req, res) => {
     const id = inteiro(req.params.id);
     const { rows } = await pool.query(

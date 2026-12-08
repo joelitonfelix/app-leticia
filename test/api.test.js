@@ -647,3 +647,39 @@ test('e-mail: cadastro, entrar com e-mail e esqueci minha senha', async () => {
   await espera();
   assert.equal(emails.length, 1);
 });
+
+test('ícone do desafio: emoji e cor, foto, voltar ao padrão; só o dono troca', async () => {
+  // A Letícia é dona do grupo G; a Ana é membro.
+  let r = await ana.put(`/api/grupos/${G}/icone`, { emoji: '📚', cor: 'azul' });
+  assert.equal(r.status, 403);
+  assert.equal((await leticia.put(`/api/grupos/${G}/icone`, { emoji: 'oi', cor: 'azul' })).status, 400);
+  assert.equal((await leticia.put(`/api/grupos/${G}/icone`, { emoji: '📚🔥', cor: 'azul' })).status, 400);
+  r = await leticia.put(`/api/grupos/${G}/icone`, { emoji: '⚖️', cor: 'cor-inventada' });
+  assert.equal(r.status, 200);
+  let g = (await ana.get('/api/grupos')).dados.find((x) => x.id === G);
+  assert.equal(g.icone_emoji, '⚖️');
+  assert.equal(g.icone_cor, 'roxo');
+  assert.equal(g.icone_v, null);
+
+  // Foto: troca o emoji; os membros veem, quem é de fora não.
+  const f = new FormData();
+  f.append('foto', new Blob([JPEG], { type: 'image/jpeg' }), 'icone.jpg');
+  r = await leticia.put(`/api/grupos/${G}/icone/foto`, f);
+  assert.equal(r.status, 200);
+  g = (await ana.get(`/api/grupos/${G}`)).dados;
+  assert.equal(g.icone_emoji, null);
+  assert.ok(g.icone_v);
+  r = await ana.get(`/api/grupos/${G}/icone`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'image/jpeg');
+  const estranho = cliente();
+  await estranho.post('/api/cadastro', { email: 'curioso@exemplo.com', nome: 'Curioso', usuario: 'curioso', senha: 'senha-do-curioso' });
+  assert.equal((await estranho.get(`/api/grupos/${G}/icone`)).status, 404);
+
+  // Voltar ao padrão.
+  assert.equal((await leticia.del(`/api/grupos/${G}/icone`)).status, 200);
+  g = (await leticia.get(`/api/grupos/${G}`)).dados;
+  assert.equal(g.icone_v, null);
+  assert.equal(g.icone_emoji, null);
+  assert.equal((await ana.get(`/api/grupos/${G}/icone`)).status, 404);
+});

@@ -179,6 +179,11 @@ const MIGRACOES = [
   );
   create index redefinicoes_usuario on redefinicoes (usuario_id, criado_em);
   `,
+  // 8: ícone do desafio (emoji com cor de fundo, ou uma foto).
+  `
+  alter table grupos add column icone_emoji text, add column icone_cor text,
+    add column icone bytea, add column icone_mime text, add column icone_em timestamptz;
+  `,
 ];
 
 async function migrar(pool) {
