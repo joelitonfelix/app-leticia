@@ -271,6 +271,11 @@ test('grupos: convite, cadastro, vários grupos e privacidade', async () => {
 
   // Desafio de outro grupo não entra no ranking deste.
   const d2 = (await carla.post('/api/desafios', { grupo_id: G2, nome: 'Semestre', inicio: HOJE, fim: somarDias(HOJE, 5) })).dados.id;
+  r = await carla.get('/api/desafios'); // os desafios de todos os grupos da Carla
+  assert.deepEqual(r.dados.map((d) => `${d.nome}:${d.grupo_nome}:${d.situacao}`).sort(),
+    ['Reta final:Cursinho:andamento', 'Semestre:Faculdade:andamento']);
+  r = await dani.get('/api/desafios');
+  assert.deepEqual(r.dados.map((d) => d.nome), ['Semestre']);
   r = await carla.get(`/api/ranking?grupo=${G}&periodo=desafio&desafio=${d2}`);
   assert.equal(r.status, 404);
   r = await carla.post('/api/desafios', { grupo_id: G, nome: 'Não', inicio: HOJE, fim: HOJE });

@@ -493,10 +493,24 @@ function criarApp(pool) {
     return rows[0];
   }
 
+  // ?grupo=id: os desafios do grupo. Sem grupo: os desafios de todos os meus grupos (com o nome do grupo).
   api.get('/desafios', async (req, res) => {
+    const h = hoje();
+    if (!req.query.grupo) {
+      const { rows } = await pool.query(
+        `select d.id, d.grupo_id, g.nome as grupo_nome, d.nome, d.inicio, d.fim, d.meta,
+                case when $1 < d.inicio then 'futuro' when $1 > d.fim then 'encerrado' else 'andamento' end as situacao
+           from desafios d
+           join grupos g on g.id = d.grupo_id
+           join membros m on m.grupo_id = d.grupo_id and m.usuario_id = $2
+          order by (case when $1 between d.inicio and d.fim then 0 when $1 < d.inicio then 1 else 2 end),
+                   (case when $1 <= d.fim then d.fim end), d.fim desc, d.id desc`,
+        [h, req.eu.id],
+      );
+      return res.json(rows);
+    }
     const grupo = inteiro(req.query.grupo);
     await exigirMembro(req.eu, grupo);
-    const h = hoje();
     const { rows } = await pool.query(
       `select id, grupo_id, nome, inicio, fim, meta,
               case when $1 < inicio then 'futuro' when $1 > fim then 'encerrado' else 'andamento' end as situacao

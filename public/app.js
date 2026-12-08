@@ -80,7 +80,7 @@ const ICO = {
 };
 
 // ---------- estado e API ----------
-const E = { eu: null, grupos: [], hoje: null, perfis: {}, senhaMin: 8, diasParaTras: 60, maxQuestoes: 2000, configurado: true };
+const E = { eu: null, grupos: [], desafios: [], hoje: null, perfis: {}, senhaMin: 8, diasParaTras: 60, maxQuestoes: 2000, configurado: true };
 const ehAdmin = () => E.eu && E.eu.perfil === 'admin';
 
 // ---------- grupos ----------
@@ -91,7 +91,31 @@ function grupoAtual() {
 }
 const escolherGrupo = (id) => localStorage.setItem('grupo', String(id));
 const ehDono = (g) => !!g && g.papel === 'dono';
-async function atualizarGrupos() { E.grupos = await api('GET', '/api/grupos'); }
+// Atualiza os grupos e os desafios de todos eles (estes aparecem na barra da esquerda e em Mais).
+async function atualizarGrupos() {
+  [E.grupos, E.desafios] = await Promise.all([api('GET', '/api/grupos'), api('GET', '/api/desafios')]);
+  const nav = $('#nav-desafios');
+  if (nav) nav.innerHTML = paraHtml(blocoMeusDesafios());
+}
+
+// Desafios em andamento e os que vão começar, de todos os meus grupos.
+const desafiosAtivos = () => E.desafios.filter((d) => d.situacao !== 'encerrado');
+const linkDesafio = (d) => `#/ranking?periodo=desafio&desafio=${d.id}&grupo=${d.grupo_id}`;
+function quandoDesafio(d) {
+  if (d.situacao === 'futuro') return `começa em ${dataCurta(d.inicio)}`;
+  const falta = diasEntre(E.hoje, d.fim);
+  return falta === 0 ? 'último dia hoje' : (falta === 1 ? 'falta 1 dia' : `faltam ${falta} dias`);
+}
+function blocoMeusDesafios() {
+  const lista = desafiosAtivos();
+  const aberto = new URLSearchParams(location.hash.split('?')[1] || '');
+  const atual = aberto.get('periodo') === 'desafio' ? Number(aberto.get('desafio')) : null;
+  return h`
+    <p class="nav-titulo">Meus desafios</p>
+    ${lista.length ? h`<ul>${lista.map((d) => h`<li><a class="nav-desafio" href="${linkDesafio(d)}" ${d.id === atual ? cru('aria-current="page"') : ''}>
+      ${ICO.desafio}<span><strong>${d.nome}</strong><small>${d.grupo_nome} · ${quandoDesafio(d)}</small></span></a></li>`)}</ul>`
+      : h`<p class="nav-vazio">Nenhum desafio agora. <a href="#/desafios">Ver desafios</a></p>`}`;
+}
 const linkConvite = (codigo) => `${location.origin}/#/convite/${codigo}`;
 
 async function api(metodo, url, corpo) {
@@ -184,6 +208,7 @@ function moldura(rota, { titulo, voltar, conteudo }) {
         <a href="#/${n.rota}" class="nav-item ${n.destaque ? 'nav-destaque' : ''}" ${n.rota === ativa ? cru('aria-current="page"') : ''}>
           ${n.ico}<span class="curto">${n.rotulo}</span><span class="longo">${n.rotuloLongo || n.rotulo}</span>
         </a>`)}
+      <div class="nav-desafios" id="nav-desafios">${blocoMeusDesafios()}</div>
       <div class="nav-quem">${E.eu.nome}<br><small>${E.perfis[E.eu.perfil]}</small></div>
     </nav>
     <main id="conteudo" tabindex="-1">
@@ -434,6 +459,8 @@ function linhaRanking(l, lider, meta) {
 }
 
 async function telaRanking(par) {
+  // Link de um desafio (barra da esquerda, Mais) traz o grupo dele: passa a ser o grupo escolhido.
+  if (par.get('grupo')) escolherGrupo(Number(par.get('grupo')));
   const periodo = PERIODOS.some((p) => p.id === par.get('periodo')) ? par.get('periodo') : (sessionStorage.getItem('periodo') || '7');
   sessionStorage.setItem('periodo', periodo);
   moldura('ranking', { titulo: 'Ranking', conteudo: carregando });
@@ -691,12 +718,17 @@ async function telaPessoa(par, id) {
 }
 
 // ---------- Mais ----------
-function telaMais() {
+async function telaMais() {
   const item = (href, titulo, texto) => h`<li><a class="menu-item" href="${href}"><span><strong>${titulo}</strong><br><span class="suave">${texto}</span></span>${ICO.seta}</a></li>`;
-  moldura('mais', {
-    titulo: 'Mais',
-    conteudo: h`
+  moldura('mais', { titulo: 'Mais', conteudo: carregando });
+  await atualizarGrupos();
+  const ativos = desafiosAtivos();
+  pintar(h`
       <p class="quem">Você entrou como <strong>${E.eu.nome}</strong> (${E.perfis[E.eu.perfil]}).</p>
+      ${ativos.length ? h`
+        <h2 class="titulo-secao titulo-primeiro">Meus desafios</h2>
+        <ul class="menu">${ativos.map((d) => item(linkDesafio(d), d.nome, `${d.grupo_nome} · ${quandoDesafio(d)}`))}</ul>
+        <h2 class="titulo-secao">Opções</h2>` : ''}
       <ul class="menu">
         ${item('#/grupos', 'Meus grupos', 'Criar, entrar com código e convidar amigos')}
         ${item('#/desafios', 'Desafios', 'As competições do grupo')}
@@ -708,8 +740,7 @@ function telaMais() {
         <ul class="menu">
           ${item('#/usuarios', 'Contas', 'Todas as pessoas do app e senhas provisórias')}
         </ul>` : ''}
-      <div class="botoes"><button type="button" class="botao secundario" data-acao="sair">Sair</button></div>`,
-  });
+      <div class="botoes"><button type="button" class="botao secundario" data-acao="sair">Sair</button></div>`);
 }
 
 function telaSenha() {
@@ -939,6 +970,7 @@ async function iniciarSessao() {
     throw e;
   }
   Object.assign(E, d);
+  if (E.eu && !E.eu.trocar_senha) E.desafios = await api('GET', '/api/desafios').catch(() => []);
   await navegar();
 }
 
