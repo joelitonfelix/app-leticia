@@ -41,6 +41,22 @@ function diaRelativo(iso) {
   return dataCurta(iso);
 }
 const plural = (n, um, varios) => (n === 1 ? `1 ${um}` : `${fmtNum(n)} ${varios}`);
+function iniciais(nome) {
+  const p = String(nome || '').trim().split(/\s+/).filter(Boolean);
+  if (!p.length) return '?';
+  return ((p[0][0] || '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
+}
+const primeiroNome = (nome) => String(nome || '').trim().split(/\s+/)[0];
+const avatar = (nome, eu, extra = '') => h`<span class="avatar ${eu ? 'avatar-eu' : ''} ${extra}" aria-hidden="true">${iniciais(nome)}</span>`;
+function saudacao() {
+  const hora = new Date().getHours();
+  return hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+}
+// Título como no projeto de referência: a primeira palavra em branco e o resto em cinza.
+function tituloDoisTons(t) {
+  const i = t.indexOf(' ');
+  return i < 0 ? h`${t}` : h`${t.slice(0, i)} <span class="tom">${t.slice(i + 1)}</span>`;
+}
 const fmtNum = (n) => Number(n || 0).toLocaleString('pt-BR');
 const pct = (acertos, base) => (base ? Math.round((acertos * 100) / base) : null);
 
@@ -56,6 +72,8 @@ const ICO = {
   seta: svg('<path d="M9 5l7 7-7 7"/>'),
   coracao: svg('<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/>'),
   fogo: svg('<path d="M12 22c4.4 0 7-3 7-7 0-4.5-3.5-7-4-11-2.5 2-4 4.5-4 7-1-1-1.5-2-1.5-3.5C7 9.5 5 12 5 15c0 4 2.6 7 7 7z"/>'),
+  desafio: svg('<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>'),
+  grafico: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
   camera: svg('<path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>'),
 };
 
@@ -158,7 +176,7 @@ function moldura(rota, { titulo, voltar, conteudo }) {
     <main id="conteudo" tabindex="-1">
       <header class="topo">
         ${voltar ? h`<a class="voltar" href="${voltar}" aria-label="Voltar">${ICO.voltar}</a>` : ''}
-        <h1>${titulo}</h1>
+        <h1>${tituloDoisTons(titulo)}</h1>
       </header>
       <div id="tela">${conteudo}</div>
     </main>`);
@@ -278,8 +296,9 @@ function linhaRanking(l, lider, meta) {
   return h`
     <li><a class="rank ${eu ? 'rank-eu' : ''} ${l.posicao === 1 && l.questoes ? 'rank-lider' : ''}" href="#/pessoa/${l.usuario_id}">
       ${medalha(l.posicao)}
+      ${avatar(l.nome, eu)}
       <span class="rank-meio">
-        <span class="rank-nome">${l.nome}${eu ? h` <small>(você)</small>` : ''}</span>
+        <span class="rank-nome">${l.nome}${eu ? h` <small>você</small>` : ''}</span>
         <span class="barra" aria-hidden="true"><span data-largura="${largura}"></span></span>
         <span class="rank-detalhe">${detalhes}${meta ? ` · ${Math.min(100, Math.round((l.questoes * 100) / meta))}% da meta` : ''}</span>
       </span>
@@ -319,15 +338,31 @@ async function telaRanking(par) {
   const meta = r.desafio && r.desafio.meta;
   let frase = '';
   if (minha) {
-    if (!minha.questoes) frase = h`Você ainda não registrou questões neste período. <a href="#/registrar">Registrar agora</a>`;
-    else if (minha.posicao === 1) frase = h`Você está em <strong>1º lugar</strong> com <strong>${fmtNum(minha.questoes)} questões</strong>. Continue assim!`;
+    if (!minha.questoes) frase = 'Registre questões para entrar no ranking.';
+    else if (minha.posicao === 1) frase = r.linhas.length > 1 ? 'Você está na liderança. Continue assim!' : 'Você está na frente. Chame os amigos!';
     else {
       const acima = r.linhas.filter((l) => l.questoes > minha.questoes).pop();
-      const faltam = acima ? acima.questoes - minha.questoes + 1 : 0;
-      frase = h`Você está em <strong>${minha.posicao}º lugar</strong> com <strong>${fmtNum(minha.questoes)} questões</strong>.${acima ? h` Faltam ${plural(faltam, 'questão', 'questões')} para passar ${acima.nome}.` : ''}`;
+      if (acima) frase = `Faltam ${plural(acima.questoes - minha.questoes + 1, 'questão', 'questões')} para passar ${primeiroNome(acima.nome)}.`;
     }
   }
+  const rotulo = r.desafio ? `Suas questões em ${r.desafio.nome}` : `Suas questões nos últimos ${r.periodo} dias`;
   pintar(h`
+    <section class="destaque">
+      <div class="destaque-topo">
+        ${avatar(E.eu.nome, true, 'avatar-claro')}
+        <p class="destaque-ola"><small>${saudacao()},</small><strong>${primeiroNome(E.eu.nome)}</strong></p>
+        ${minha && minha.questoes ? h`<span class="chip-claro">${minha.posicao}º lugar</span>` : ''}
+      </div>
+      <p class="destaque-rotulo">${rotulo}</p>
+      <p class="destaque-num">${fmtNum(minha ? minha.questoes : 0)}</p>
+      ${frase ? h`<p class="destaque-sub">${frase}</p>` : ''}
+      <nav class="destaque-acoes" aria-label="Atalhos">
+        <a href="#/registrar">${ICO.nova}<span>Registrar</span></a>
+        <a href="#/mural">${ICO.mural}<span>Mural</span></a>
+        <a href="#/desafios">${ICO.desafio}<span>Desafios</span></a>
+        <a href="#/eu">${ICO.grafico}<span>Desempenho</span></a>
+      </nav>
+    </section>
     ${seletor}
     ${periodo === 'desafio' && desafios.length > 1 ? h`
       <label class="campo campo-desafio"><span class="so-leitor">Desafio</span>
@@ -335,13 +370,8 @@ async function telaRanking(par) {
           ${desafios.map((d) => h`<option value="${d.id}" ${d.id === desafioId ? cru('selected') : ''}>${d.nome} (${SITUACAO_DESAFIO[d.situacao].toLowerCase()})</option>`)}
         </select>
       </label>` : ''}
-    <section class="placar">
-      ${r.desafio ? h`<h2 class="placar-titulo">${r.desafio.nome}</h2>` : ''}
-      <p class="placar-periodo">${textoPeriodo(r)}</p>
-      ${meta ? h`<p class="placar-periodo">Meta: ${fmtNum(meta)} questões por pessoa</p>` : ''}
-      <p class="placar-total"><strong>${fmtNum(r.total)}</strong> questões feitas pelo grupo</p>
-    </section>
-    ${frase ? h`<p class="frase">${frase}</p>` : ''}
+    <div class="secao-topo"><h2>Classificação</h2><span>${fmtNum(r.total)} questões no grupo</span></div>
+    <p class="periodo">${textoPeriodo(r)}${meta ? ` · meta de ${fmtNum(meta)} por pessoa` : ''}</p>
     <ol class="ranking">${r.linhas.map((l) => linhaRanking(l, lider, meta))}</ol>
     ${r.linhas.length < 2 ? h`<p class="nota">O ranking fica mais divertido com os amigos.${ehAdmin() ? h` <a href="#/usuarios">Cadastre-os em Mais, Participantes.</a>` : ''}</p>` : ''}`);
 }
@@ -351,7 +381,7 @@ function cartaoRegistro(r, { semNome } = {}) {
   const p = pct(r.acertos, r.acertos == null ? 0 : r.quantidade);
   return h`
     <li class="post" data-registro="${r.id}">
-      ${semNome ? '' : h`<header class="post-topo"><a href="#/pessoa/${r.usuario_id}" class="post-nome">${r.nome}</a><span class="suave">${diaRelativo(r.dia)}</span></header>`}
+      ${semNome ? '' : h`<header class="post-topo">${avatar(r.nome, r.usuario_id === E.eu.id)}<a href="#/pessoa/${r.usuario_id}" class="post-nome">${r.nome}</a><span class="suave">${diaRelativo(r.dia)}</span></header>`}
       <a class="post-foto" href="#/registro/${r.id}">
         <img src="/api/registros/${r.id}/miniatura?v=${encodeURIComponent(r.atualizado_em)}" alt="Foto de comprovação de ${r.nome}" loading="lazy" decoding="async">
       </a>
@@ -404,7 +434,7 @@ async function telaRegistro(par, id) {
   const meu = r.usuario_id === E.eu.id;
   $('#tela').innerHTML = paraHtml(h`
     <article class="ficha">
-      <header class="post-topo"><a href="#/pessoa/${r.usuario_id}" class="post-nome">${r.nome}</a><span class="suave">${diaDaSemana(r.dia)}, ${dataBr(r.dia)}</span></header>
+      <header class="post-topo">${avatar(r.nome, meu)}<a href="#/pessoa/${r.usuario_id}" class="post-nome">${r.nome}</a><span class="suave">${diaDaSemana(r.dia)}, ${dataBr(r.dia)}</span></header>
       <a href="/api/registros/${r.id}/foto?v=${encodeURIComponent(r.atualizado_em)}" target="_blank" rel="noopener" class="ficha-foto">
         <img src="/api/registros/${r.id}/foto?v=${encodeURIComponent(r.atualizado_em)}" alt="Foto de comprovação de ${r.nome}">
       </a>
@@ -492,7 +522,7 @@ async function telaPessoa(par, id) {
   const geral = pct(p.acertos, p.base_acertos);
   const maxMateria = p.materias[0] ? p.materias[0].questoes : 1;
   pintar(h`
-    ${eu ? '' : h`<h2 class="pessoa-nome">${p.pessoa.nome}</h2>`}
+    ${eu ? '' : h`<div class="pessoa-topo">${avatar(p.pessoa.nome, false, 'avatar-grande')}<h2 class="pessoa-nome">${p.pessoa.nome}</h2></div>`}
     <div class="sequencia ${p.sequencia ? '' : 'sequencia-zero'}">
       ${ICO.fogo}
       <p><strong>${plural(p.sequencia, 'dia seguido', 'dias seguidos')}</strong><br>

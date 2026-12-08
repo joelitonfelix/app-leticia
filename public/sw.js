@@ -1,6 +1,6 @@
 /* App Letícia: funcionamento como aplicativo (PWA). */
-const CACHE = 'app-leticia-v1';
-const BASE = ['/', '/app.css', '/app.js', '/manifest.webmanifest', '/icones/icone-192.png', '/fontes/public-sans-400.woff2', '/fontes/public-sans-700.woff2'];
+const CACHE = 'app-leticia-v2';
+const BASE = ['/', '/app.css', '/app.js', '/manifest.webmanifest', '/icones/icone-192.png', '/fontes/outfit-300.woff2', '/fontes/outfit-400.woff2', '/fontes/outfit-500.woff2', '/fontes/outfit-600.woff2'];
 
 self.addEventListener('install', (ev) => {
   ev.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).then(() => self.skipWaiting()));
