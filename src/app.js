@@ -655,19 +655,11 @@ function criarApp(pool) {
       'select dia, sum(quantidade) as questoes from registros where usuario_id = $1 group by dia order by 2 desc, dia desc limit 1',
       [id],
     );
-    const { rows: materias } = await pool.query(
-      `select coalesce(materia, 'Sem matéria') as materia, sum(quantidade) as questoes,
-              coalesce(sum(acertos), 0) as acertos,
-              coalesce(sum(quantidade) filter (where acertos is not null), 0) as base_acertos
-         from registros where usuario_id = $1 group by 1 order by 2 desc limit 12`,
-      [id],
-    );
     res.json({
       pessoa: us[0],
       ...rows[0],
       sequencia: sequencia(dias.map((d) => d.dia), h),
       melhor_dia: melhor[0] || null,
-      materias,
     });
   });
 

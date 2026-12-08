@@ -12,7 +12,7 @@ como aplicativo (PWA).
   recebe um **código de convite** (ou um link) para mandar aos amigos.
 - **Ranking** com quatro abas (7 dias, mês, 30 dias e desafio), medalhas, dias estudados, % de acertos e quanto falta
   para passar quem está na frente. Em desafio com meta, mostra o quanto cada um já cumpriu.
-- **Registrar**: quantidade de questões, acertos (opcional), matéria (opcional), dia, observação e **foto
+- **Registrar**: quantidade de questões, acertos (opcional), dia, observação e **foto
   obrigatória**. A foto é reduzida no próprio celular antes de enviar.
 - **Mural**: feed compacto dos check-ins do grupo, separado por dia, com a foto pequena ao lado e curtidas.
   Carrega mais sozinho ao rolar a tela. Cada desafio também tem o seu feed, abaixo do ranking.
@@ -20,7 +20,7 @@ como aplicativo (PWA).
   o dono muda ou tira. Aparece na aba Mês do ranking.
 - **Foto de perfil**: cada pessoa escolhe a sua em Mais (recortada em quadrado e reduzida no aparelho).
 - **Meu desempenho**: sequência de dias seguidos, totais de hoje, 7 dias, 30 dias e geral, melhor dia,
-  aproveitamento e questões por matéria. Dá para ver o desempenho de cada amigo tocando no nome dele.
+  e aproveitamento. Dá para ver o desempenho de cada amigo tocando no nome dele.
 - **Desafios**: competições do grupo com início, fim e meta opcional, criadas por quem é dono do grupo.
 
 ## Quem faz o quê

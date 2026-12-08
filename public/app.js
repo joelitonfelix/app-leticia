@@ -346,7 +346,7 @@ function telaInicio() {
     <ul class="inicio-recursos">
       ${recurso(ICO.ranking, 'Ranking', '7 dias, 30 dias e desafios com data para acabar e meta.')}
       ${recurso(ICO.mural, 'Mural com fotos', 'Veja os registros dos amigos e curta.')}
-      ${recurso(ICO.fogo, 'Sequência de dias', 'Quantos dias seguidos você estudou, acertos e matérias.')}
+      ${recurso(ICO.fogo, 'Sequência de dias', 'Quantos dias seguidos você estudou e quanto acertou.')}
       ${recurso(ICO.grupo, 'Vários grupos', 'Turma do cursinho, amigas da faculdade: as suas questões contam em todos.')}
     </ul>
     <section class="inicio-fim">
@@ -567,7 +567,7 @@ async function telaRanking(par) {
 function cartaoRegistro(r, { semNome } = {}) {
   const p = pct(r.acertos, r.acertos == null ? 0 : r.quantidade);
   const pessoa = { id: r.usuario_id, nome: r.nome, foto_v: r.foto_v };
-  const detalhe = [r.materia, p != null ? `${p}%` : null].filter(Boolean).join(' · ');
+  const detalhe = p != null ? `${p}% de acertos` : '';
   return h`
     <li class="checkin" data-registro="${r.id}">
       ${semNome ? '' : h`<a href="#/pessoa/${r.usuario_id}" class="checkin-avatar" tabindex="-1">${avatar(pessoa, r.usuario_id === E.eu.id)}</a>`}
@@ -659,7 +659,6 @@ async function telaRegistro(par, id) {
       <div class="post-corpo">
         <p class="ficha-num"><strong>${fmtNum(r.quantidade)}</strong> ${r.quantidade === 1 ? 'questão' : 'questões'}</p>
         <dl class="dados">
-          ${r.materia ? h`<div><dt>Matéria</dt><dd>${r.materia}</dd></div>` : ''}
           ${p != null ? h`<div><dt>Acertos</dt><dd>${r.acertos} de ${r.quantidade} (${p}%)</dd></div>` : ''}
           ${r.observacao ? h`<div><dt>Observação</dt><dd class="quebra">${r.observacao}</dd></div>` : ''}
         </dl>
@@ -695,17 +694,11 @@ function reduzir(img, maxLado, qualidade) {
   return new Promise((resolver, rejeitar) => c.toBlob((b) => (b ? resolver(b) : rejeitar(new Error('Não foi possível preparar a foto.'))), 'image/jpeg', qualidade));
 }
 
-const materiasUsadas = () => { try { return JSON.parse(localStorage.getItem('materias') || '[]'); } catch { return []; } };
-function guardarMateria(m) {
-  if (!m) return;
-  const l = [m, ...materiasUsadas().filter((x) => x.toLowerCase() !== m.toLowerCase())].slice(0, 20);
-  localStorage.setItem('materias', JSON.stringify(l));
-}
 
 async function telaFormRegistro(par, id) {
   const editando = !!id;
   moldura(editando ? 'editar' : 'registrar', { titulo: editando ? 'Alterar registro' : 'Registrar questões', voltar: editando ? `#/registro/${id}` : null, conteudo: carregando });
-  let r = { dia: E.hoje, quantidade: '', acertos: '', materia: '', observacao: '' };
+  let r = { dia: E.hoje, quantidade: '', acertos: '', observacao: '' };
   if (editando) {
     r = await api('GET', `/api/registros/${id}`);
     if (r.usuario_id !== E.eu.id) { ir(`#/registro/${id}`); return; }
@@ -724,8 +717,6 @@ async function telaFormRegistro(par, id) {
         <label class="campo"><span>Acertos <small>(opcional)</small></span><input name="acertos" type="number" inputmode="numeric" min="0" max="${E.maxQuestoes}" value="${r.acertos ?? ''}"></label>
       </div>
       <label class="campo"><span>Dia</span><input name="dia" type="date" required value="${r.dia}" min="${somarDias(E.hoje, -E.diasParaTras)}" max="${E.hoje}"></label>
-      <label class="campo"><span>Matéria <small>(opcional)</small></span><input name="materia" maxlength="60" list="materias" value="${r.materia || ''}" autocomplete="off" placeholder="Ex.: Português">
-        <datalist id="materias">${materiasUsadas().map((m) => h`<option value="${m}">`)}</datalist></label>
       <label class="campo"><span>Observação <small>(opcional)</small></span><textarea name="observacao" rows="2" maxlength="500" placeholder="Ex.: simulado da banca, revisão de crase">${r.observacao || ''}</textarea></label>
       <div class="botoes"><button type="submit" class="botao primario grande">${editando ? 'Salvar alteração' : 'Registrar'}</button></div>
     </form>`);
@@ -738,7 +729,6 @@ async function telaPessoa(par, id) {
   moldura(eu ? 'eu' : 'pessoa', { titulo: eu ? 'Meu desempenho' : 'Desempenho', voltar: eu ? null : '#/ranking', conteudo: carregando });
   const p = await api('GET', `/api/pessoas/${pid}`);
   const geral = pct(p.acertos, p.base_acertos);
-  const maxMateria = p.materias[0] ? p.materias[0].questoes : 1;
   pintar(h`
     ${eu ? '' : h`<div class="pessoa-topo">${avatar(p.pessoa, false, 'avatar-grande')}<h2 class="pessoa-nome">${p.pessoa.nome}</h2></div>`}
     <div class="sequencia ${p.sequencia ? '' : 'sequencia-zero'}">
@@ -757,13 +747,6 @@ async function telaPessoa(par, id) {
       ${geral != null ? h`<div><dt>Acertos</dt><dd>${geral}% <small class="suave">(nos registros com acertos)</small></dd></div>` : ''}
       ${p.melhor_dia ? h`<div><dt>Melhor dia</dt><dd>${fmtNum(p.melhor_dia.questoes)} questões em ${dataBr(p.melhor_dia.dia)}</dd></div>` : ''}
     </dl>
-    ${p.materias.length ? h`
-      <h2 class="titulo-secao">Por matéria</h2>
-      <ul class="materias">${p.materias.map((m) => {
-        const mp = pct(m.acertos, m.base_acertos);
-        return h`<li><div class="materia-topo"><strong>${m.materia}</strong><span>${fmtNum(m.questoes)}${mp != null ? h` <small class="suave">· ${mp}%</small>` : ''}</span></div>
-          <span class="barra" aria-hidden="true"><span data-largura="${Math.round((m.questoes * 100) / maxMateria)}"></span></span></li>`;
-      })}</ul>` : ''}
     <h2 class="titulo-secao">Registros</h2>
     <ul class="feed" id="posts"></ul>
     ${botaoMais(`usuario=${pid}`, true)}`);
@@ -1140,7 +1123,6 @@ const FORMS = {
     fd.append('quantidade', String(qtd));
     fd.append('acertos', form.acertos.value);
     fd.append('dia', form.dia.value);
-    fd.append('materia', form.materia.value);
     fd.append('observacao', form.observacao.value);
     if (arquivo) {
       const botao = form.querySelector('[type="submit"]');
@@ -1156,7 +1138,6 @@ const FORMS = {
     } else {
       await salvarRegistro(id, fd);
     }
-    guardarMateria(form.materia.value.trim());
   },
   async 'novo-usuario'(form) {
     await api('POST', '/api/usuarios', { nome: form.nome.value, usuario: form.usuario.value, perfil: form.perfil.value, senha: form.senha.value, grupo_id: form.grupo.value || null });

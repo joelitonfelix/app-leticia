@@ -484,7 +484,6 @@ test('página da pessoa com totais e sequência', async () => {
   assert.equal(r.dados.total, 165);
   assert.equal(r.dados.sequencia, 1);
   assert.equal(r.dados.melhor_dia.questoes, 100);
-  assert.equal(r.dados.materias[0].materia, 'Sem matéria');
 });
 
 test('desativar participante tira do ranking e encerra a sessão', async () => {
