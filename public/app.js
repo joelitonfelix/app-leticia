@@ -47,7 +47,10 @@ function iniciais(nome) {
   return ((p[0][0] || '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
 }
 const primeiroNome = (nome) => String(nome || '').trim().split(/\s+/)[0];
-const avatar = (nome, eu, extra = '') => h`<span class="avatar ${eu ? 'avatar-eu' : ''} ${extra}" aria-hidden="true">${iniciais(nome)}</span>`;
+// Avatar de uma pessoa ({ id, nome, foto_v }): a foto de perfil, se houver; senão, as iniciais.
+const avatar = (p, eu, extra = '') => (p.foto_v
+  ? h`<span class="avatar avatar-foto ${extra}" aria-hidden="true"><img src="/api/usuarios/${p.id}/foto?v=${p.foto_v}" alt="" loading="lazy" decoding="async"></span>`
+  : h`<span class="avatar ${eu ? 'avatar-eu' : ''} ${extra}" aria-hidden="true">${iniciais(p.nome)}</span>`);
 function saudacao() {
   const hora = new Date().getHours();
   return hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
@@ -196,7 +199,7 @@ const NAV = [
   { rota: 'eu', rotulo: 'Eu', rotuloLongo: 'Meu desempenho', ico: ICO.eu },
   { rota: 'mais', rotulo: 'Mais', ico: ICO.mais },
 ];
-const GRUPO_DA_ROTA = { registro: 'mural', editar: 'mural', usuarios: 'mais', desafios: 'mais', senha: 'mais', instalar: 'mais', grupos: 'mais', grupo: 'mais', convite: 'mais' };
+const GRUPO_DA_ROTA = { perfil: 'mais', registro: 'mural', editar: 'mural', usuarios: 'mais', desafios: 'mais', senha: 'mais', instalar: 'mais', grupos: 'mais', grupo: 'mais', convite: 'mais' };
 
 function moldura(rota, { titulo, voltar, conteudo }) {
   const ativa = GRUPO_DA_ROTA[rota] || rota;
@@ -209,7 +212,7 @@ function moldura(rota, { titulo, voltar, conteudo }) {
           ${n.ico}<span class="curto">${n.rotulo}</span><span class="longo">${n.rotuloLongo || n.rotulo}</span>
         </a>`)}
       <div class="nav-desafios" id="nav-desafios">${blocoMeusDesafios()}</div>
-      <div class="nav-quem">${E.eu.nome}<br><small>${E.perfis[E.eu.perfil]}</small></div>
+      <a class="nav-quem" href="#/perfil">${avatar(E.eu, true)}<span>${E.eu.nome}<br><small>${E.perfis[E.eu.perfil]}</small></span></a>
     </nav>
     <main id="conteudo" tabindex="-1">
       <header class="topo">
@@ -310,7 +313,7 @@ function telaInicio() {
   const recurso = (ico, titulo, texto) => h`<li>${ico}<div><strong>${titulo}</strong><p>${texto}</p></div></li>`;
   const demo = (pos, nome, num, largura, eu) => h`
     <div class="rank ${eu ? 'rank-eu' : ''} ${pos === 1 ? 'rank-lider' : ''}">
-      ${medalha(pos)}${avatar(nome, eu)}
+      ${medalha(pos)}${avatar({ nome }, eu)}
       <span class="rank-meio"><span class="rank-nome">${nome}${eu ? h` <small>você</small>` : ''}</span>
         <span class="barra"><span data-largura="${largura}"></span></span></span>
       <span class="rank-num"><strong>${num}</strong><small>questões</small></span>
@@ -448,7 +451,7 @@ function linhaRanking(l, lider, meta) {
   return h`
     <li><a class="rank ${eu ? 'rank-eu' : ''} ${l.posicao === 1 && l.questoes ? 'rank-lider' : ''}" href="#/pessoa/${l.usuario_id}">
       ${medalha(l.posicao)}
-      ${avatar(l.nome, eu)}
+      ${avatar({ id: l.usuario_id, nome: l.nome, foto_v: l.foto_v }, eu)}
       <span class="rank-meio">
         <span class="rank-nome">${l.nome}${eu ? h` <small>você</small>` : ''}</span>
         <span class="barra" aria-hidden="true"><span data-largura="${largura}"></span></span>
@@ -509,7 +512,7 @@ async function telaRanking(par) {
     ${trocaGrupo()}
     <section class="destaque">
       <div class="destaque-topo">
-        ${avatar(E.eu.nome, true, 'avatar-claro')}
+        <a href="#/perfil" class="destaque-perfil" aria-label="Foto de perfil">${avatar(E.eu, true, 'avatar-claro')}</a>
         <p class="destaque-ola"><small>${saudacao()},</small><strong>${primeiroNome(E.eu.nome)}</strong></p>
         ${minha && minha.questoes ? h`<span class="chip-claro">${minha.posicao}º lugar</span>` : ''}
       </div>
@@ -543,7 +546,7 @@ function cartaoRegistro(r, { semNome } = {}) {
   const p = pct(r.acertos, r.acertos == null ? 0 : r.quantidade);
   return h`
     <li class="post" data-registro="${r.id}">
-      ${semNome ? '' : h`<header class="post-topo">${avatar(r.nome, r.usuario_id === E.eu.id)}<a href="#/pessoa/${r.usuario_id}" class="post-nome">${r.nome}</a><span class="suave">${diaRelativo(r.dia)}</span></header>`}
+      ${semNome ? '' : h`<header class="post-topo">${avatar({ id: r.usuario_id, nome: r.nome, foto_v: r.foto_v }, r.usuario_id === E.eu.id)}<a href="#/pessoa/${r.usuario_id}" class="post-nome">${r.nome}</a><span class="suave">${diaRelativo(r.dia)}</span></header>`}
       <a class="post-foto" href="#/registro/${r.id}">
         <img src="/api/registros/${r.id}/miniatura?v=${encodeURIComponent(r.atualizado_em)}" alt="Foto de comprovação de ${r.nome}" loading="lazy" decoding="async">
       </a>
@@ -598,7 +601,7 @@ async function telaRegistro(par, id) {
   const meu = r.usuario_id === E.eu.id;
   $('#tela').innerHTML = paraHtml(h`
     <article class="ficha">
-      <header class="post-topo">${avatar(r.nome, meu)}<a href="#/pessoa/${r.usuario_id}" class="post-nome">${r.nome}</a><span class="suave">${diaDaSemana(r.dia)}, ${dataBr(r.dia)}</span></header>
+      <header class="post-topo">${avatar({ id: r.usuario_id, nome: r.nome, foto_v: r.foto_v }, meu)}<a href="#/pessoa/${r.usuario_id}" class="post-nome">${r.nome}</a><span class="suave">${diaDaSemana(r.dia)}, ${dataBr(r.dia)}</span></header>
       <a href="/api/registros/${r.id}/foto?v=${encodeURIComponent(r.atualizado_em)}" target="_blank" rel="noopener" class="ficha-foto">
         <img src="/api/registros/${r.id}/foto?v=${encodeURIComponent(r.atualizado_em)}" alt="Foto de comprovação de ${r.nome}">
       </a>
@@ -686,7 +689,7 @@ async function telaPessoa(par, id) {
   const geral = pct(p.acertos, p.base_acertos);
   const maxMateria = p.materias[0] ? p.materias[0].questoes : 1;
   pintar(h`
-    ${eu ? '' : h`<div class="pessoa-topo">${avatar(p.pessoa.nome, false, 'avatar-grande')}<h2 class="pessoa-nome">${p.pessoa.nome}</h2></div>`}
+    ${eu ? '' : h`<div class="pessoa-topo">${avatar(p.pessoa, false, 'avatar-grande')}<h2 class="pessoa-nome">${p.pessoa.nome}</h2></div>`}
     <div class="sequencia ${p.sequencia ? '' : 'sequencia-zero'}">
       ${ICO.fogo}
       <p><strong>${plural(p.sequencia, 'dia seguido', 'dias seguidos')}</strong><br>
@@ -717,6 +720,39 @@ async function telaPessoa(par, id) {
   if (!n) $('#posts').outerHTML = paraHtml(h`<p class="vazio">Nenhum registro ainda.${eu ? h` <a href="#/registrar">Registrar questões</a>` : ''}</p>`);
 }
 
+// ---------- Foto de perfil ----------
+function telaPerfil() {
+  const tem = !!E.eu.foto_v;
+  moldura('perfil', {
+    titulo: 'Foto de perfil', voltar: '#/mais',
+    conteudo: h`
+      <div class="perfil-previa">${avatar(E.eu, true, 'avatar-gigante')}</div>
+      <p class="perfil-nome">${E.eu.nome}</p>
+      <p class="nota perfil-nota">A foto aparece no ranking, no mural e nos seus grupos. Só quem está em algum grupo com você vê.</p>
+      <div class="botoes botoes-coluna perfil-botoes">
+        <label class="botao primario grande">
+          <input type="file" accept="image/*" class="so-leitor" data-acao-mudar="foto-perfil">
+          ${ICO.camera}<span>${tem ? 'Trocar a foto' : 'Escolher uma foto'}</span>
+        </label>
+        ${tem ? h`<button type="button" class="botao secundario perigo" data-acao="tirar-foto-perfil">Tirar a foto</button>` : ''}
+      </div>`,
+  });
+}
+
+// Recorta o meio da foto em quadrado e reduz (a foto de perfil é sempre redonda e pequena).
+function recortarQuadrado(img, lado, qualidade) {
+  const menor = Math.min(img.naturalWidth, img.naturalHeight);
+  const final = Math.min(lado, menor);
+  const c = document.createElement('canvas');
+  c.width = final;
+  c.height = final;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, final, final);
+  ctx.drawImage(img, (img.naturalWidth - menor) / 2, (img.naturalHeight - menor) / 2, menor, menor, 0, 0, final, final);
+  return new Promise((resolver, rejeitar) => c.toBlob((b) => (b ? resolver(b) : rejeitar(new Error('Não foi possível preparar a foto.'))), 'image/jpeg', qualidade));
+}
+
 // ---------- Mais ----------
 async function telaMais() {
   const item = (href, titulo, texto) => h`<li><a class="menu-item" href="${href}"><span><strong>${titulo}</strong><br><span class="suave">${texto}</span></span>${ICO.seta}</a></li>`;
@@ -724,7 +760,11 @@ async function telaMais() {
   await atualizarGrupos();
   const ativos = desafiosAtivos();
   pintar(h`
-      <p class="quem">Você entrou como <strong>${E.eu.nome}</strong> (${E.perfis[E.eu.perfil]}).</p>
+      <a class="perfil-cartao" href="#/perfil">
+        ${avatar(E.eu, true, 'avatar-grande')}
+        <span><strong>${E.eu.nome}</strong><small>${E.eu.foto_v ? 'Trocar a foto de perfil' : 'Adicionar uma foto de perfil'}</small></span>
+        ${ICO.seta}
+      </a>
       ${ativos.length ? h`
         <h2 class="titulo-secao titulo-primeiro">Meus desafios</h2>
         <ul class="menu">${ativos.map((d) => item(linkDesafio(d), d.nome, `${d.grupo_nome} · ${quandoDesafio(d)}`))}</ul>
@@ -873,7 +913,7 @@ async function telaGrupo(par, id) {
       ${g.membros.map((m) => {
         const eu = m.id === E.eu.id;
         return h`<li class="membro">
-          ${avatar(m.nome, eu)}
+          ${avatar(m, eu)}
           <a class="membro-nome" href="#/pessoa/${m.id}">${m.nome}${eu ? h` <small>você</small>` : ''}</a>
           ${m.papel === 'dono' ? h`<span class="etiqueta">Dono</span>` : ''}
           ${dono && !eu ? h`<button type="button" class="botao texto" data-acao="opcoes-membro" data-id="${m.id}">Opções</button>` : ''}
@@ -945,7 +985,7 @@ async function telaUsuarios() {
 const ROTAS = {
   ranking: telaRanking, mural: telaMural, registrar: telaFormRegistro, editar: telaFormRegistro, registro: telaRegistro,
   eu: telaPessoa, pessoa: telaPessoa, mais: telaMais, senha: telaSenha, instalar: telaInstalar,
-  desafios: telaDesafios, usuarios: telaUsuarios, grupos: telaGrupos, grupo: telaGrupo, convite: telaConvite,
+  desafios: telaDesafios, usuarios: telaUsuarios, perfil: telaPerfil, grupos: telaGrupos, grupo: telaGrupo, convite: telaConvite,
 };
 
 let rotaAtual = '';
@@ -1139,6 +1179,14 @@ const ACOES = {
     await iniciarSessao();
   },
   async 'tentar-de-novo'() { await iniciarSessao(); },
+  async 'tirar-foto-perfil'() {
+    const ok = await perguntar({ titulo: 'Tirar a foto de perfil?', texto: 'No lugar dela, aparecem as iniciais do seu nome.', botoes: [{ rotulo: 'Tirar a foto', valor: 'sim', estilo: 'primario perigo-cheio' }] });
+    if (!ok) return;
+    await api('DELETE', '/api/eu/foto');
+    E.eu.foto_v = null;
+    aviso('Foto tirada.');
+    telaPerfil();
+  },
   'escolher-grupo'(el) {
     escolherGrupo(Number(el.dataset.id));
     if (el.dataset.ir) ir(el.dataset.ir); else recarregar();
@@ -1294,6 +1342,21 @@ const ACOES = {
 
 // Ações disparadas quando um campo muda (select de desafio, escolha de foto).
 const MUDANCAS = {
+  async 'foto-perfil'(el) {
+    const arquivo = el.files[0];
+    if (!arquivo) return;
+    const rotulo = el.parentElement.querySelector('span');
+    rotulo.textContent = 'Enviando…';
+    try {
+      const img = await carregarImagem(arquivo);
+      const fd = new FormData();
+      fd.append('foto', await recortarQuadrado(img, 512, 0.85), 'perfil.jpg');
+      const r = await api('PUT', '/api/eu/foto', fd);
+      E.eu.foto_v = r.foto_v;
+      aviso('Foto de perfil salva.');
+    } finally { el.value = ''; }
+    telaPerfil();
+  },
   'escolher-desafio'(el) { location.hash = `#/ranking?periodo=desafio&desafio=${el.value}`; },
   async 'previa-foto'(el) {
     const arquivo = el.files[0];

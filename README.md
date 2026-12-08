@@ -15,6 +15,7 @@ como aplicativo (PWA).
 - **Registrar**: quantidade de questões, acertos (opcional), matéria (opcional), dia, observação e **foto
   obrigatória**. A foto é reduzida no próprio celular antes de enviar.
 - **Mural**: os registros das pessoas do grupo com a foto, e curtidas.
+- **Foto de perfil**: cada pessoa escolhe a sua em Mais (recortada em quadrado e reduzida no aparelho).
 - **Meu desempenho**: sequência de dias seguidos, totais de hoje, 7 dias, 30 dias e geral, melhor dia,
   aproveitamento e questões por matéria. Dá para ver o desempenho de cada amigo tocando no nome dele.
 - **Desafios**: competições do grupo com início, fim e meta opcional, criadas por quem é dono do grupo.

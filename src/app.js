@@ -15,6 +15,9 @@ const DIAS_PARA_TRAS = 60; // até quantos dias atrás dá para registrar
 const MAX_FOTO = 8 * 1024 * 1024;
 const MAX_MINIATURA = 1024 * 1024;
 const POR_PAGINA = 20;
+const MAX_FOTO_PERFIL = 2 * 1024 * 1024;
+// Versão da foto de perfil (para o endereço da imagem); null quando a pessoa não tem foto.
+const FOTO_V = (t) => `(extract(epoch from ${t}.foto_em) * 1000)::bigint as foto_v`;
 const MAX_GRUPOS = 30; // grupos por pessoa
 // Códigos de convite: 6 letras e números, sem os que se confundem (0/O, 1/I/L).
 const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -115,7 +118,7 @@ const SELECT_GRUPOS = `
    order by lower(g.nome), g.id`;
 
 const SELECT_REGISTRO = `
-  select r.id, r.usuario_id, u.nome, r.dia, r.quantidade, r.acertos, r.materia, r.observacao,
+  select r.id, r.usuario_id, u.nome, ${FOTO_V('u')}, r.dia, r.quantidade, r.acertos, r.materia, r.observacao,
          r.criado_em, r.atualizado_em,
          (select count(*) from curtidas c where c.registro_id = r.id) as curtidas,
          exists(select 1 from curtidas c where c.registro_id = r.id and c.usuario_id = $1) as eu_curti
@@ -394,7 +397,7 @@ function criarApp(pool) {
     const papel = await exigirMembro(req.eu, id);
     const { rows: g } = await pool.query('select id, nome, codigo, criado_em from grupos where id = $1', [id]);
     const { rows: membros } = await pool.query(
-      `select u.id, u.nome, m.papel, m.entrou_em
+      `select u.id, u.nome, ${FOTO_V('u')}, m.papel, m.entrou_em
          from membros m join usuarios u on u.id = m.usuario_id
         where m.grupo_id = $1 and u.ativo
         order by (m.papel = 'dono') desc, lower(u.nome)`,
@@ -582,7 +585,7 @@ function criarApp(pool) {
       throw new Erro(400, 'Período inválido.');
     }
     const { rows } = await pool.query(
-      `select u.id as usuario_id, u.nome,
+      `select u.id as usuario_id, u.nome, ${FOTO_V('u')},
               coalesce(sum(r.quantidade), 0) as questoes,
               coalesce(sum(r.acertos), 0) as acertos,
               coalesce(sum(r.quantidade) filter (where r.acertos is not null), 0) as base_acertos,
@@ -593,7 +596,7 @@ function criarApp(pool) {
          join usuarios u on u.id = m.usuario_id
          left join registros r on r.usuario_id = u.id and r.dia between $1 and $2
         where m.grupo_id = $4 and u.ativo
-        group by u.id, u.nome
+        group by u.id, u.nome, u.foto_em
         order by questoes desc, dias desc, lower(u.nome)`,
       [de, ate, h, grupo],
     );
@@ -611,7 +614,7 @@ function criarApp(pool) {
   api.get('/pessoas/:id', async (req, res) => {
     const id = inteiro(req.params.id);
     const h = hoje();
-    const { rows: us } = await pool.query(`select u.id, u.nome, u.ativo from usuarios u where u.id = $2 and ${VISIVEL('u.id')}`, [req.eu.id, id]);
+    const { rows: us } = await pool.query(`select u.id, u.nome, u.ativo, ${FOTO_V('u')} from usuarios u where u.id = $2 and ${VISIVEL('u.id')}`, [req.eu.id, id]);
     if (!us[0]) throw new Erro(404, 'Pessoa não encontrada.');
     const { rows } = await pool.query(
       `select coalesce(sum(quantidade) filter (where dia = $2), 0) as hoje,
@@ -794,6 +797,51 @@ function criarApp(pool) {
     await pool.query('delete from curtidas where registro_id = $1 and usuario_id = $2', [id, req.eu.id]);
     const { rows } = await pool.query('select count(*) as n from curtidas where registro_id = $1', [id]);
     res.json({ curtidas: rows[0].n, eu_curti: false });
+  });
+
+  // ---------- foto de perfil ----------
+  // O aparelho já manda a foto recortada em quadrado e reduzida; aqui só confere o tipo e o tamanho.
+  const uploadPerfil = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FOTO_PERFIL, files: 1, fields: 2 } });
+  api.put('/eu/foto', (req, res, next) => uploadPerfil.single('foto')(req, res, (e) => {
+    if (e && e.code === 'LIMIT_FILE_SIZE') return next(new Erro(413, 'A foto está grande demais.'));
+    if (e) return next(new Erro(400, 'Não foi possível receber a foto.'));
+    next();
+  }), async (req, res) => {
+    if (!req.file || !req.file.size) throw new Erro(400, 'Escolha uma foto.');
+    const mime = tipoDaImagem(req.file.buffer);
+    if (!mime) throw new Erro(400, 'A foto precisa ser uma imagem JPG, PNG ou WEBP.');
+    await transacao(pool, async (c) => {
+      await c.query(
+        `insert into fotos_perfil (usuario_id, foto, mime) values ($1,$2,$3)
+         on conflict (usuario_id) do update set foto = excluded.foto, mime = excluded.mime`,
+        [req.eu.id, req.file.buffer, mime],
+      );
+      await c.query('update usuarios set foto_em = clock_timestamp() where id = $1', [req.eu.id]);
+    });
+    const { rows } = await pool.query(`select ${FOTO_V('u')} from usuarios u where id = $1`, [req.eu.id]);
+    res.json({ foto_v: rows[0].foto_v });
+  });
+
+  api.delete('/eu/foto', async (req, res) => {
+    await transacao(pool, async (c) => {
+      await c.query('delete from fotos_perfil where usuario_id = $1', [req.eu.id]);
+      await c.query('update usuarios set foto_em = null where id = $1', [req.eu.id]);
+    });
+    res.json({ ok: true });
+  });
+
+  // A foto de alguém: só de quem está em algum grupo comigo (ou a minha).
+  api.get('/usuarios/:id/foto', async (req, res) => {
+    const id = inteiro(req.params.id);
+    const { rows } = await pool.query(
+      `select f.foto, f.mime from fotos_perfil f where f.usuario_id = $2 and ${VISIVEL('f.usuario_id')}`,
+      [req.eu.id, id],
+    );
+    if (!rows[0]) throw new Erro(404, 'Foto não encontrada.');
+    res.setHeader('Content-Type', rows[0].mime);
+    res.setHeader('Cache-Control', 'private, max-age=31536000');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(rows[0].foto);
   });
 
   // ---------- usuários (administrador) ----------

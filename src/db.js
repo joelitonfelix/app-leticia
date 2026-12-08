@@ -109,6 +109,16 @@ const MIGRACOES = [
   alter table desafios alter column grupo_id set not null;
   create index desafios_grupo on desafios(grupo_id);
   `,
+  // Foto de perfil: fica numa tabela à parte para não pesar nas consultas de usuários.
+  // foto_em muda a cada troca e serve de "versão" no endereço da foto (o navegador guarda em cache).
+  `
+  alter table usuarios add column foto_em timestamptz;
+  create table fotos_perfil (
+    usuario_id int primary key references usuarios(id) on delete cascade,
+    foto bytea not null,
+    mime text not null
+  );
+  `,
 ];
 
 async function migrar(pool) {

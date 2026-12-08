@@ -336,6 +336,45 @@ test('grupos: convite, cadastro, vários grupos e privacidade', async () => {
   assert.deepEqual(r.dados.grupos, []);
 });
 
+test('foto de perfil: trocar, aparecer para o grupo e tirar', async () => {
+  let r = await ana.get('/api/eu');
+  assert.equal(r.dados.eu.foto_v, null);
+  const idAna = r.dados.eu.id;
+  const f = new FormData();
+  f.append('foto', new Blob([JPEG], { type: 'image/jpeg' }), 'eu.jpg');
+  r = await ana.put('/api/eu/foto', f);
+  assert.equal(r.status, 200, JSON.stringify(r.dados));
+  const v = r.dados.foto_v;
+  assert.ok(v > 0);
+  r = await ana.get('/api/eu');
+  assert.equal(r.dados.eu.foto_v, v);
+  r = await bruno.get(`/api/ranking?grupo=${G}&periodo=7`);
+  assert.equal(r.dados.linhas.find((l) => l.nome === 'Ana').foto_v, v);
+  assert.equal(r.dados.linhas.find((l) => l.nome === 'Bruno').foto_v, null);
+  r = await bruno.get(`/api/usuarios/${idAna}/foto`);
+  assert.equal(r.status, 200);
+  assert.ok(JPEG.equals(r.dados));
+  r = await bruno.get(`/api/registros?grupo=${G}`);
+  assert.ok(r.dados.registros.filter((x) => x.nome === 'Ana').every((x) => x.foto_v === v));
+
+  const estranho = cliente(); // conta sem grupo nenhum
+  await estranho.post('/api/cadastro', { nome: 'Fulano', usuario: 'fulano', senha: 'senha-do-fulano' });
+  r = await estranho.get(`/api/usuarios/${idAna}/foto`);
+  assert.equal(r.status, 404);
+
+  const ruim = new FormData();
+  ruim.append('foto', new Blob([Buffer.from('não é imagem')]), 'x.jpg');
+  r = await ana.put('/api/eu/foto', ruim);
+  assert.equal(r.status, 400);
+
+  r = await ana.del('/api/eu/foto');
+  assert.equal(r.status, 200);
+  r = await bruno.get(`/api/usuarios/${idAna}/foto`);
+  assert.equal(r.status, 404);
+  r = await ana.get('/api/eu');
+  assert.equal(r.dados.eu.foto_v, null);
+});
+
 test('mural, fotos e curtidas', async () => {
   let r = await bruno.get(`/api/registros?grupo=${G}`);
   assert.equal(r.status, 200);

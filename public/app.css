@@ -508,3 +508,33 @@ a.marca { color: var(--texto); text-decoration: none; }
   .nav .nav-quem { margin-top: .8rem; }
 }
 .titulo-primeiro { margin-top: .6rem; }
+
+/* ---------- foto de perfil ---------- */
+.avatar-foto { padding: 0; overflow: hidden; background: #1c1c1c; }
+.avatar-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-claro.avatar-foto { border: 2px solid rgba(255, 255, 255, .55); }
+.avatar-gigante { width: 148px; height: 148px; font-size: 3rem; box-shadow: 0 0 0 6px rgba(133, 56, 253, .25), 0 0 50px rgba(133, 56, 253, .45); }
+.destaque-perfil { display: block; border-radius: 50%; text-decoration: none; color: inherit; }
+
+.perfil-previa { display: grid; place-items: center; padding: 1.2rem 0 .4rem; }
+.perfil-nome { text-align: center; font-size: 1.35rem; font-weight: 500; margin-top: .8rem; }
+.perfil-nota { text-align: center; max-width: 24rem; margin: .4rem auto 0; }
+.perfil-botoes { max-width: 22rem; margin: 1.4rem auto 0; }
+.perfil-botoes label.botao { cursor: pointer; }
+.perfil-botoes label.botao:focus-within { outline: 2px solid var(--roxo-medio); outline-offset: 3px; }
+
+.perfil-cartao {
+  display: flex; align-items: center; gap: .9rem; padding: .9rem 1.1rem; margin-bottom: 1rem;
+  background: var(--cartao); border: 1px solid var(--linha); border-radius: var(--raio); color: var(--texto); text-decoration: none;
+}
+.perfil-cartao:hover { background: var(--cartao-2); }
+.perfil-cartao > span:not(.avatar) { flex: 1; display: grid; min-width: 0; }
+.perfil-cartao strong { font-weight: 500; font-size: 1.1rem; overflow-wrap: anywhere; }
+.perfil-cartao small { color: var(--roxo-medio); }
+.perfil-cartao > .ico { color: var(--suave); width: 20px; height: 20px; }
+
+@media (min-width: 880px) {
+  .nav a.nav-quem { display: flex; align-items: center; gap: .65rem; color: var(--texto); text-decoration: none; border-radius: 16px; padding: .8rem .5rem .4rem; }
+  .nav a.nav-quem:hover { background: var(--cartao-2); }
+  .nav a.nav-quem .avatar { width: 38px; height: 38px; font-size: .85rem; }
+}
