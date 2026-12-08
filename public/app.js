@@ -79,6 +79,7 @@ const ICO = {
   grafico: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
   grupo: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M17.5 14.2A6.5 6.5 0 0 1 21.5 20"/>'),
   compartilhar: svg('<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M12 3v13M7 8l5-5 5 5"/>'),
+  trofeu: svg('<path d="M8 21h8M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3"/>'),
   camera: svg('<path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>'),
 };
 
@@ -467,6 +468,43 @@ function linhaRanking(l, lider, meta) {
     </a></li>`;
 }
 
+// Pódio do desafio encerrado: 2º, 1º e 3º lado a lado, com as métricas de cada um.
+function podio(r) {
+  const meta = r.meta;
+  const vencedores = r.linhas.filter((l) => l.questoes > 0).slice(0, 3);
+  const degrau = (l, i) => {
+    const p = pct(l.acertos, l.base_acertos);
+    const eu = l.usuario_id === E.eu.id;
+    return h`
+      <li class="podio-lugar podio-${i + 1}">
+        <a href="#/pessoa/${l.usuario_id}" class="podio-pessoa">
+          ${i === 0 ? h`<span class="podio-coroa" aria-hidden="true">${ICO.trofeu}</span>` : ''}
+          ${avatar({ id: l.usuario_id, nome: l.nome, foto_v: l.foto_v }, eu, 'podio-avatar')}
+          <strong class="podio-nome">${primeiroNome(l.nome)}${eu ? h` <small>você</small>` : ''}</strong>
+          <span class="podio-questoes"><b>${fmtNum(l.questoes)}</b> questões</span>
+          <span class="podio-metricas">
+            ${p != null ? h`<span>${p}% de acertos</span>` : ''}
+            <span>${plural(l.dias, 'dia', 'dias')} de estudo</span>
+            ${meta ? h`<span>${Math.round((l.questoes * 100) / meta)}% da meta</span>` : ''}
+          </span>
+        </a>
+        <span class="podio-degrau" aria-label="${l.posicao}º lugar"><span class="medalha medalha-${Math.min(l.posicao, 3)}">${l.posicao}</span></span>
+      </li>`;
+  };
+  if (!vencedores.length) return h`<section class="podio-caixa"><p class="podio-titulo">${ICO.trofeu}<span>Desafio encerrado</span></p>
+    <p class="suave">Ninguém registrou questões neste desafio.</p></section>`;
+  const minha = r.linhas.find((l) => l.usuario_id === E.eu.id);
+  const bateram = meta ? r.linhas.filter((l) => l.questoes >= meta).length : 0;
+  return h`
+    <section class="podio-caixa">
+      <p class="podio-titulo">${ICO.trofeu}<span>Desafio encerrado · resultado final</span></p>
+      <h2 class="podio-desafio">${r.desafio.nome}</h2>
+      <p class="podio-vencedor">${vencedores.filter((l) => l.posicao === 1).map((l) => primeiroNome(l.nome)).join(' e ')} ${vencedores.filter((l) => l.posicao === 1).length > 1 ? 'venceram' : 'venceu'}!</p>
+      <ol class="podio">${vencedores.map(degrau)}</ol>
+      <p class="podio-resumo">${fmtNum(r.total)} questões no grupo${meta ? ` · ${plural(bateram, 'pessoa bateu', 'pessoas bateram')} a meta de ${fmtNum(meta)}` : ''}${minha && minha.questoes ? ` · você ficou em ${minha.posicao}º lugar` : ''}</p>
+    </section>`;
+}
+
 async function telaRanking(par) {
   // Link de um desafio (barra da esquerda, Mais) traz o grupo dele: passa a ser o grupo escolhido.
   if (par.get('grupo')) escolherGrupo(Number(par.get('grupo')));
@@ -517,9 +555,11 @@ async function telaRanking(par) {
     : r.periodo === 'mes' ? `Suas questões em ${MESES[partesData(r.de)[1] - 1]}` : `Suas questões nos últimos ${r.periodo} dias`;
   const feitas = minha ? minha.questoes : 0;
   const pctMeta = meta ? Math.round((feitas * 100) / meta) : 0;
+  const encerrado = r.desafio && r.hoje > r.desafio.fim;
   pintar(h`
     ${trocaGrupo()}
-    <section class="destaque">
+    ${encerrado ? podio(r) : ''}
+    <section class="destaque ${encerrado ? 'some' : ''}">
       <div class="destaque-topo">
         <a href="#/perfil" class="destaque-perfil" aria-label="Foto de perfil">${avatar(E.eu, true, 'avatar-claro')}</a>
         <p class="destaque-ola"><small>${saudacao()},</small><strong>${primeiroNome(E.eu.nome)}</strong></p>
@@ -546,7 +586,7 @@ async function telaRanking(par) {
           ${desafios.map((d) => h`<option value="${d.id}" ${d.id === desafioId ? cru('selected') : ''}>${d.nome} (${SITUACAO_DESAFIO[d.situacao].toLowerCase()})</option>`)}
         </select>
       </label>` : ''}
-    <div class="secao-topo"><h2>Classificação</h2><span>${fmtNum(r.total)} questões no grupo</span></div>
+    <div class="secao-topo"><h2>${encerrado ? 'Classificação final' : 'Classificação'}</h2><span>${fmtNum(r.total)} questões no grupo</span></div>
     <p class="periodo">${textoPeriodo(r)}${meta ? ` · meta de ${fmtNum(meta)} por pessoa` : ''}</p>
     <ol class="ranking">${r.linhas.map((l) => linhaRanking(l, lider, meta))}</ol>
     ${r.linhas.length < 2 ? h`<div class="vazio-grande"><p><strong>O ranking fica mais divertido com os amigos.</strong></p>

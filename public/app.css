@@ -584,3 +584,45 @@ a.marca { color: var(--texto); text-decoration: none; }
 .checkin-foto { flex: none; width: 58px; height: 58px; border-radius: 12px; overflow: hidden; background: #1c1c1c; border: 1px solid var(--linha); }
 .checkin-foto img { width: 100%; height: 100%; object-fit: cover; }
 .feed-mais { justify-content: center; }
+
+/* ---------- pódio (desafio encerrado) ---------- */
+.some { display: none !important; }
+.podio-caixa {
+  position: relative; overflow: hidden; border-radius: 28px; padding: 1.2rem 1rem 1.1rem; text-align: center;
+  background: radial-gradient(120% 80% at 50% 0%, rgba(133, 56, 253, .38), transparent 70%), var(--cartao);
+  border: 1px solid rgba(133, 56, 253, .35); box-shadow: 0 18px 50px rgba(94, 24, 236, .3);
+}
+.podio-titulo { display: inline-flex; align-items: center; gap: .4rem; padding: .3rem .8rem; border-radius: 999px; font-size: .82rem;
+  background: rgba(245, 197, 66, .14); color: var(--ouro); border: 1px solid rgba(245, 197, 66, .35); }
+.podio-titulo .ico { width: 16px; height: 16px; }
+.podio-desafio { font-size: 1.35rem; font-weight: 500; margin-top: .7rem; }
+.podio-vencedor { color: var(--roxo-claro); margin-top: .15rem; }
+.podio { display: grid; grid-template-columns: 1fr 1.15fr 1fr; align-items: end; gap: .45rem; margin-top: 1.3rem; }
+.podio-lugar { display: grid; gap: .55rem; min-width: 0; }
+.podio-1 { order: 2; } .podio-2 { order: 1; } .podio-3 { order: 3; }
+.podio-pessoa { display: grid; justify-items: center; gap: .2rem; color: inherit; text-decoration: none; min-width: 0; }
+.podio-coroa { color: var(--ouro); filter: drop-shadow(0 0 8px rgba(245, 197, 66, .6)); }
+.podio-coroa .ico { width: 26px; height: 26px; }
+.podio-avatar { width: 58px; height: 58px; font-size: 1.2rem; margin-bottom: .2rem; }
+.podio-1 .podio-avatar { width: 76px; height: 76px; font-size: 1.6rem; border: 3px solid var(--ouro); box-shadow: 0 0 26px rgba(245, 197, 66, .45); }
+.podio-2 .podio-avatar { border: 3px solid var(--prata); }
+.podio-3 .podio-avatar { border: 3px solid var(--bronze); }
+.podio-nome { font-weight: 500; overflow-wrap: anywhere; line-height: 1.2; }
+.podio-nome small { color: var(--roxo-medio); font-weight: 400; }
+.podio-questoes { font-size: .85rem; color: var(--suave); }
+.podio-questoes b { display: block; color: var(--texto); font-size: 1.45rem; font-weight: 500; line-height: 1.1; }
+.podio-1 .podio-questoes b { font-size: 1.8rem; color: var(--ouro); }
+.podio-metricas { display: grid; gap: .1rem; font-size: .74rem; color: var(--suave); line-height: 1.35; }
+.podio-degrau { display: grid; justify-items: center; align-content: start; padding-top: .7rem; border-radius: 14px 14px 4px 4px;
+  background: linear-gradient(180deg, var(--cartao-3), var(--cartao-2)); border: 1px solid var(--linha); }
+.podio-1 .podio-degrau { height: 96px; background: linear-gradient(180deg, rgba(245, 197, 66, .3), rgba(245, 197, 66, .06)); border-color: rgba(245, 197, 66, .4); }
+.podio-2 .podio-degrau { height: 66px; background: linear-gradient(180deg, rgba(201, 204, 214, .22), rgba(201, 204, 214, .05)); }
+.podio-3 .podio-degrau { height: 46px; background: linear-gradient(180deg, rgba(208, 138, 86, .25), rgba(208, 138, 86, .05)); }
+.podio-degrau .medalha { width: 34px; height: 34px; font-size: 1rem; }
+.podio-resumo { margin-top: 1rem; color: var(--suave); font-size: .88rem; }
+@media (max-width: 420px) {
+  .podio-caixa { padding-left: .6rem; padding-right: .6rem; }
+  .podio-avatar { width: 50px; height: 50px; }
+  .podio-1 .podio-avatar { width: 66px; height: 66px; }
+  .podio-metricas { font-size: .7rem; }
+}
