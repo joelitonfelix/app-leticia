@@ -119,7 +119,7 @@ const SELECT_GRUPOS = `
    order by lower(g.nome), g.id`;
 
 const SELECT_REGISTRO = `
-  select r.id, r.usuario_id, u.nome, ${FOTO_V('u')}, r.dia, r.quantidade, r.acertos, r.materia, r.observacao,
+  select r.id, r.usuario_id, u.nome, ${FOTO_V('u')}, r.dia, r.quantidade, r.acertos, r.observacao,
          r.criado_em, r.atualizado_em,
          (select count(*) from curtidas c where c.registro_id = r.id) as curtidas,
          exists(select 1 from curtidas c where c.registro_id = r.id and c.usuario_id = $1) as eu_curti
@@ -765,7 +765,6 @@ function criarApp(pool) {
       dia,
       quantidade: qtd,
       acertos: acertos(b.acertos, qtd),
-      materia: texto(b.materia, { max: 60, nome: 'a matéria' }),
       observacao: texto(b.observacao, { max: 500, nome: 'a observação' }),
     };
   }
@@ -774,9 +773,9 @@ function criarApp(pool) {
     const c = lerCampos(req.body || {});
     const f = lerFotos(req, true);
     const { rows } = await pool.query(
-      `insert into registros (usuario_id, dia, quantidade, acertos, materia, observacao, foto, foto_mime, miniatura, miniatura_mime)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
-      [req.eu.id, c.dia, c.quantidade, c.acertos, c.materia, c.observacao, f.foto, f.fotoMime, f.miniatura, f.miniaturaMime],
+      `insert into registros (usuario_id, dia, quantidade, acertos, observacao, foto, foto_mime, miniatura, miniatura_mime)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
+      [req.eu.id, c.dia, c.quantidade, c.acertos, c.observacao, f.foto, f.fotoMime, f.miniatura, f.miniaturaMime],
     );
     res.json({ id: rows[0].id });
   });
@@ -789,11 +788,11 @@ function criarApp(pool) {
     const c = lerCampos(req.body || {});
     const f = lerFotos(req, false);
     await pool.query(
-      `update registros set dia=$2, quantidade=$3, acertos=$4, materia=$5, observacao=$6, atualizado_em=now()
-         ${f ? ', foto=$7, foto_mime=$8, miniatura=$9, miniatura_mime=$10' : ''}
+      `update registros set dia=$2, quantidade=$3, acertos=$4, observacao=$5, atualizado_em=now()
+         ${f ? ', foto=$6, foto_mime=$7, miniatura=$8, miniatura_mime=$9' : ''}
        where id=$1`,
-      f ? [id, c.dia, c.quantidade, c.acertos, c.materia, c.observacao, f.foto, f.fotoMime, f.miniatura, f.miniaturaMime]
-        : [id, c.dia, c.quantidade, c.acertos, c.materia, c.observacao],
+      f ? [id, c.dia, c.quantidade, c.acertos, c.observacao, f.foto, f.fotoMime, f.miniatura, f.miniaturaMime]
+        : [id, c.dia, c.quantidade, c.acertos, c.observacao],
     );
     res.json({ ok: true });
   });

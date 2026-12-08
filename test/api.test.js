@@ -142,7 +142,7 @@ test('senha errada não entra', async () => {
 
 let regAna;
 test('registrar questões com foto', async () => {
-  let r = await ana.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 40, acertos: 30, materia: 'Português' }));
+  let r = await ana.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 40, acertos: 30 }));
   assert.equal(r.status, 200, JSON.stringify(r.dados));
   regAna = r.dados.id;
 
@@ -151,7 +151,7 @@ test('registrar questões com foto', async () => {
   r = await ana.post('/api/registros', formRegistro({ dia: somarDias(HOJE, -10), quantidade: 100 }));
   assert.equal(r.status, 200);
 
-  r = await bruno.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 50, acertos: 45, materia: 'Matemática' }));
+  r = await bruno.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 50, acertos: 45 }));
   assert.equal(r.status, 200);
   r = await leticia.post('/api/registros', formRegistro({ dia: somarDias(HOJE, -1), quantidade: 70 }));
   assert.equal(r.status, 200);
@@ -453,13 +453,14 @@ test('paginação do mural', async () => {
 test('só quem registrou altera; quem registrou ou a administradora exclui', async () => {
   let r = await bruno.put(`/api/registros/${regAna}`, { dia: HOJE, quantidade: 999 });
   assert.equal(r.status, 403);
-  r = await ana.put(`/api/registros/${regAna}`, { dia: HOJE, quantidade: 45, acertos: 40, materia: 'Direito' });
+  r = await ana.put(`/api/registros/${regAna}`, { dia: HOJE, quantidade: 45, acertos: 40, observacao: 'Simulado' });
   assert.equal(r.status, 200);
   r = await ana.get(`/api/registros/${regAna}`);
   assert.equal(r.dados.quantidade, 45);
-  assert.equal(r.dados.materia, 'Direito');
+  assert.equal(r.dados.observacao, 'Simulado');
+  assert.ok(!('materia' in r.dados)); // a matéria saiu do app
   // Alterar só a foto mantém o resto.
-  r = await ana.put(`/api/registros/${regAna}`, formRegistro({ dia: HOJE, quantidade: 45, acertos: 40, materia: 'Direito' }, { foto: PNG, miniatura: null }));
+  r = await ana.put(`/api/registros/${regAna}`, formRegistro({ dia: HOJE, quantidade: 45, acertos: 40, observacao: 'Simulado' }, { foto: PNG, miniatura: null }));
   assert.equal(r.status, 200);
   r = await ana.get(`/api/registros/${regAna}/foto`);
   assert.equal(r.headers.get('content-type'), 'image/png');
