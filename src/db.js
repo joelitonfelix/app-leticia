@@ -1,0 +1,116 @@
+const { Pool, types } = require('pg');
+
+// Datas (tipo DATE) chegam como texto 'AAAA-MM-DD', sem conversão de fuso.
+types.setTypeParser(1082, (v) => v);
+// COUNT/SUM chegam como número.
+types.setTypeParser(20, (v) => Number(v));
+types.setTypeParser(1700, (v) => Number(v));
+
+function criarPool() {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error('Falta a variável DATABASE_URL (endereço do banco Postgres).');
+  const local = /localhost|127\.0\.0\.1|\.railway\.internal|sslmode=disable/.test(url) || url.includes('host=/');
+  return new Pool({
+    connectionString: url,
+    ssl: local || process.env.PGSSL === 'off' ? false : { rejectUnauthorized: false },
+    max: 8,
+  });
+}
+
+const MIGRACOES = [
+  `
+  create table usuarios (
+    id serial primary key,
+    usuario text not null unique,
+    nome text not null,
+    senha_hash text not null,
+    perfil text not null check (perfil in ('admin','participante')),
+    ativo boolean not null default true,
+    trocar_senha boolean not null default false,
+    falhas int not null default 0,
+    bloqueado_ate timestamptz,
+    criado_em timestamptz not null default now()
+  );
+  create table sessoes (
+    token_hash text primary key,
+    usuario_id int not null references usuarios(id) on delete cascade,
+    criado_em timestamptz not null default now(),
+    expira_em timestamptz not null
+  );
+  create index sessoes_usuario on sessoes(usuario_id);
+  create table desafios (
+    id serial primary key,
+    nome text not null,
+    inicio date not null,
+    fim date not null,
+    meta int check (meta is null or meta > 0),
+    criado_por int references usuarios(id),
+    criado_em timestamptz not null default now(),
+    check (fim >= inicio)
+  );
+  create table registros (
+    id serial primary key,
+    usuario_id int not null references usuarios(id) on delete cascade,
+    dia date not null,
+    quantidade int not null check (quantidade > 0),
+    acertos int check (acertos is null or (acertos >= 0 and acertos <= quantidade)),
+    materia text,
+    observacao text,
+    foto bytea not null,
+    foto_mime text not null,
+    miniatura bytea not null,
+    miniatura_mime text not null,
+    criado_em timestamptz not null default now(),
+    atualizado_em timestamptz not null default now()
+  );
+  create index registros_dia on registros(dia);
+  create index registros_usuario_dia on registros(usuario_id, dia);
+  create table curtidas (
+    registro_id int not null references registros(id) on delete cascade,
+    usuario_id int not null references usuarios(id) on delete cascade,
+    em timestamptz not null default now(),
+    primary key (registro_id, usuario_id)
+  );
+  `,
+];
+
+async function migrar(pool) {
+  const c = await pool.connect();
+  try {
+    await c.query('select pg_advisory_lock(828001)');
+    await c.query('create table if not exists versao_banco (versao int primary key, em timestamptz not null default now())');
+    const { rows } = await c.query('select coalesce(max(versao), 0) as v from versao_banco');
+    for (let i = rows[0].v; i < MIGRACOES.length; i++) {
+      await c.query('begin');
+      try {
+        await c.query(MIGRACOES[i]);
+        await c.query('insert into versao_banco (versao) values ($1)', [i + 1]);
+        await c.query('commit');
+      } catch (e) {
+        await c.query('rollback');
+        throw e;
+      }
+    }
+  } finally {
+    await c.query('select pg_advisory_unlock(828001)').catch(() => {});
+    c.release();
+  }
+}
+
+// Executa fn dentro de uma transação.
+async function transacao(pool, fn) {
+  const c = await pool.connect();
+  try {
+    await c.query('begin');
+    const r = await fn(c);
+    await c.query('commit');
+    return r;
+  } catch (e) {
+    await c.query('rollback').catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+module.exports = { criarPool, migrar, transacao };

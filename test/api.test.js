@@ -1,0 +1,295 @@
+// Testes da API contra um Postgres de verdade. Use: DATABASE_URL_TESTE=postgres://... npm test
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Pool } = require('pg');
+
+const URL_TESTE = process.env.DATABASE_URL_TESTE;
+if (!URL_TESTE) {
+  test('API (pulado: defina DATABASE_URL_TESTE)', { skip: true }, () => {});
+  return;
+}
+process.env.DATABASE_URL = URL_TESTE;
+
+const { criarPool, migrar } = require('../src/db');
+const { criarApp, sequencia } = require('../src/app');
+const { hoje, somarDias } = require('../src/datas');
+
+let pool, servidor, base;
+
+// Um "navegador" simples que guarda o cookie de sessão.
+function cliente() {
+  let cookie = '';
+  async function pedir(metodo, caminho, corpo, extra = {}) {
+    const headers = { ...(cookie ? { cookie } : {}), ...(extra.headers || {}) };
+    if (metodo !== 'GET' && !extra.semCsrf) headers['x-csrf'] = '1';
+    let body;
+    if (corpo instanceof FormData) body = corpo;
+    else if (corpo !== undefined) { headers['content-type'] = 'application/json'; body = JSON.stringify(corpo); }
+    const r = await fetch(base + caminho, { method: metodo, headers, body });
+    const sc = r.headers.get('set-cookie');
+    if (sc) cookie = sc.split(';')[0];
+    const tipo = r.headers.get('content-type') || '';
+    const dados = tipo.includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer());
+    return { status: r.status, dados, headers: r.headers };
+  }
+  return {
+    get: (c) => pedir('GET', c),
+    post: (c, b, e) => pedir('POST', c, b === undefined ? {} : b, e),
+    put: (c, b) => pedir('PUT', c, b),
+    del: (c) => pedir('DELETE', c),
+    entrar: (usuario, senha) => pedir('POST', '/api/entrar', { usuario, senha }),
+  };
+}
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(50, 1)]);
+
+function formRegistro(campos, { foto = JPEG, miniatura = PNG } = {}) {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(campos)) if (v != null) f.append(k, String(v));
+  if (foto) f.append('foto', new Blob([foto], { type: 'image/jpeg' }), 'foto.jpg');
+  if (miniatura) f.append('miniatura', new Blob([miniatura], { type: 'image/png' }), 'mini.png');
+  return f;
+}
+
+const leticia = cliente();
+const ana = cliente();
+const bruno = cliente();
+const HOJE = hoje();
+
+test.before(async () => {
+  const limpar = new Pool({ connectionString: URL_TESTE });
+  await limpar.query('drop schema public cascade; create schema public;');
+  await limpar.end();
+  pool = criarPool();
+  await migrar(pool);
+  await migrar(pool); // rodar duas vezes não pode quebrar
+  servidor = criarApp(pool).listen(0);
+  base = `http://127.0.0.1:${servidor.address().port}`;
+});
+
+test.after(async () => {
+  servidor.close();
+  await pool.end();
+});
+
+test('sequência de dias seguidos', () => {
+  const h = '2026-12-08';
+  assert.equal(sequencia([], h), 0);
+  assert.equal(sequencia(['2026-12-08', '2026-12-07', '2026-12-05'], h), 2);
+  assert.equal(sequencia(['2026-12-07', '2026-12-06'], h), 2); // hoje ainda não registrou: conta até ontem
+  assert.equal(sequencia(['2026-12-06'], h), 0);
+});
+
+test('primeiro acesso cria a administradora uma vez só', async () => {
+  let r = await leticia.get('/api/eu');
+  assert.equal(r.dados.configurado, false);
+  r = await leticia.post('/api/primeiro-acesso', { usuario: 'leticia', nome: 'Letícia', senha: 'senha-forte-1' });
+  assert.equal(r.status, 200);
+  r = await leticia.get('/api/eu');
+  assert.equal(r.dados.eu.perfil, 'admin');
+  r = await cliente().post('/api/primeiro-acesso', { usuario: 'outra', nome: 'Outra', senha: 'senha-forte-1' });
+  assert.equal(r.status, 409);
+});
+
+test('pedido sem a proteção CSRF é recusado', async () => {
+  const r = await leticia.post('/api/registros', {}, { semCsrf: true });
+  assert.equal(r.status, 403);
+});
+
+test('administradora cadastra amigos, que precisam trocar a senha', async () => {
+  let r = await leticia.post('/api/usuarios', { usuario: 'ana', nome: 'Ana', senha: 'provisoria1' });
+  assert.equal(r.status, 200);
+  r = await leticia.post('/api/usuarios', { usuario: 'bruno', nome: 'Bruno', senha: 'provisoria2' });
+  assert.equal(r.status, 200);
+  r = await leticia.post('/api/usuarios', { usuario: 'ana', nome: 'Ana 2', senha: 'provisoria1' });
+  assert.equal(r.status, 409);
+
+  r = await ana.entrar('ana', 'provisoria1');
+  assert.equal(r.status, 200);
+  r = await ana.get('/api/ranking');
+  assert.equal(r.dados.codigo, 'trocar_senha');
+  r = await ana.post('/api/senha', { atual: 'provisoria1', nova: 'nova-da-ana-1' });
+  assert.equal(r.status, 200);
+  await bruno.entrar('bruno', 'provisoria2');
+  await bruno.post('/api/senha', { atual: 'provisoria2', nova: 'nova-do-bruno' });
+
+  r = await ana.post('/api/usuarios', { usuario: 'zeca', nome: 'Zeca', senha: 'provisoria3' });
+  assert.equal(r.status, 403);
+});
+
+test('senha errada não entra', async () => {
+  const r = await cliente().entrar('ana', 'errada-123');
+  assert.equal(r.status, 401);
+});
+
+let regAna;
+test('registrar questões com foto', async () => {
+  let r = await ana.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 40, acertos: 30, materia: 'Português' }));
+  assert.equal(r.status, 200, JSON.stringify(r.dados));
+  regAna = r.dados.id;
+
+  r = await ana.post('/api/registros', formRegistro({ dia: somarDias(HOJE, -3), quantidade: 20 }, { miniatura: null }));
+  assert.equal(r.status, 200);
+  r = await ana.post('/api/registros', formRegistro({ dia: somarDias(HOJE, -10), quantidade: 100 }));
+  assert.equal(r.status, 200);
+
+  r = await bruno.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 50, acertos: 45, materia: 'Matemática' }));
+  assert.equal(r.status, 200);
+  r = await leticia.post('/api/registros', formRegistro({ dia: somarDias(HOJE, -1), quantidade: 70 }));
+  assert.equal(r.status, 200);
+});
+
+test('registro inválido é recusado', async () => {
+  const casos = [
+    [formRegistro({ dia: HOJE, quantidade: 10 }, { foto: null }), /foto/],
+    [formRegistro({ dia: HOJE, quantidade: 0 }), /quantas questões/],
+    [formRegistro({ dia: HOJE, quantidade: 10, acertos: 11 }), /acertos/],
+    [formRegistro({ dia: somarDias(HOJE, 1), quantidade: 10 }), /ainda não chegou/],
+    [formRegistro({ dia: somarDias(HOJE, -90), quantidade: 10 }), /últimos/],
+    [formRegistro({ dia: HOJE, quantidade: 10 }, { foto: Buffer.from('não é imagem') }), /JPG/],
+  ];
+  for (const [form, re] of casos) {
+    const r = await ana.post('/api/registros', form);
+    assert.equal(r.status, 400, JSON.stringify(r.dados));
+    assert.match(r.dados.erro, re);
+  }
+});
+
+test('ranking de 7 dias, 30 dias e do desafio', async () => {
+  let r = await ana.get('/api/ranking?periodo=7');
+  assert.equal(r.status, 200);
+  const nomes = r.dados.linhas.map((l) => `${l.nome}:${l.questoes}:${l.posicao}`);
+  assert.deepEqual(nomes, ['Letícia:70:1', 'Ana:60:2', 'Bruno:50:3']);
+  const anaLinha = r.dados.linhas.find((l) => l.nome === 'Ana');
+  assert.equal(anaLinha.acertos, 30);
+  assert.equal(anaLinha.base_acertos, 40);
+  assert.equal(anaLinha.dias, 2);
+  assert.equal(anaLinha.hoje, 40);
+
+  r = await ana.get('/api/ranking?periodo=30');
+  assert.equal(r.dados.linhas[0].nome, 'Ana');
+  assert.equal(r.dados.linhas[0].questoes, 160);
+  assert.equal(r.dados.total, 280);
+
+  r = await ana.post('/api/desafios', { nome: 'Dezembro', inicio: somarDias(HOJE, -2), fim: somarDias(HOJE, 20) });
+  assert.equal(r.status, 403);
+  r = await leticia.post('/api/desafios', { nome: 'Reta final', inicio: somarDias(HOJE, -2), fim: somarDias(HOJE, 20), meta: 1000 });
+  assert.equal(r.status, 200);
+  const desafio = r.dados.id;
+  r = await leticia.post('/api/desafios', { nome: 'Ruim', inicio: HOJE, fim: somarDias(HOJE, -1) });
+  assert.equal(r.status, 400);
+
+  r = await bruno.get('/api/desafios');
+  assert.equal(r.dados[0].situacao, 'andamento');
+  r = await bruno.get(`/api/ranking?periodo=desafio&desafio=${desafio}`);
+  assert.deepEqual(r.dados.linhas.map((l) => `${l.nome}:${l.questoes}`), ['Letícia:70', 'Bruno:50', 'Ana:40']);
+  assert.equal(r.dados.desafio.meta, 1000);
+
+  r = await bruno.get('/api/ranking?periodo=999');
+  assert.equal(r.status, 400);
+});
+
+test('empate fica na mesma posição', async () => {
+  await bruno.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 10 }));
+  const r = await ana.get('/api/ranking?periodo=7');
+  assert.deepEqual(r.dados.linhas.map((l) => `${l.nome}:${l.posicao}`), ['Letícia:1', 'Ana:2', 'Bruno:2']);
+});
+
+test('mural, fotos e curtidas', async () => {
+  let r = await bruno.get('/api/registros');
+  assert.equal(r.status, 200);
+  assert.ok(r.dados.registros.length >= 5);
+  assert.ok(!('foto' in r.dados.registros[0]));
+
+  r = await bruno.get(`/api/registros/${regAna}/foto`);
+  assert.equal(r.headers.get('content-type'), 'image/jpeg');
+  assert.ok(JPEG.equals(r.dados));
+  r = await bruno.get(`/api/registros/${regAna}/miniatura`);
+  assert.equal(r.headers.get('content-type'), 'image/png');
+
+  r = await bruno.post(`/api/registros/${regAna}/curtir`);
+  assert.deepEqual(r.dados, { curtidas: 1, eu_curti: true });
+  r = await bruno.post(`/api/registros/${regAna}/curtir`);
+  assert.equal(r.dados.curtidas, 1);
+  r = await leticia.post(`/api/registros/${regAna}/curtir`);
+  assert.equal(r.dados.curtidas, 2);
+  r = await bruno.get(`/api/registros/${regAna}`);
+  assert.equal(r.dados.eu_curti, true);
+  assert.deepEqual(r.dados.quem_curtiu, ['Bruno', 'Letícia']);
+  r = await bruno.del(`/api/registros/${regAna}/curtir`);
+  assert.deepEqual(r.dados, { curtidas: 1, eu_curti: false });
+
+  r = await bruno.get(`/api/registros?usuario=${(await ana.get('/api/eu')).dados.eu.id}`);
+  assert.ok(r.dados.registros.every((x) => x.nome === 'Ana'));
+});
+
+test('paginação do mural', async () => {
+  for (let i = 0; i < 22; i++) await bruno.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 1 }));
+  let r = await ana.get('/api/registros');
+  assert.equal(r.dados.registros.length, 20);
+  assert.equal(r.dados.mais, true);
+  const ultimo = r.dados.registros[19].id;
+  r = await ana.get(`/api/registros?antes=${ultimo}`);
+  assert.ok(r.dados.registros.every((x) => x.id < ultimo));
+});
+
+test('só quem registrou altera; quem registrou ou a administradora exclui', async () => {
+  let r = await bruno.put(`/api/registros/${regAna}`, { dia: HOJE, quantidade: 999 });
+  assert.equal(r.status, 403);
+  r = await ana.put(`/api/registros/${regAna}`, { dia: HOJE, quantidade: 45, acertos: 40, materia: 'Direito' });
+  assert.equal(r.status, 200);
+  r = await ana.get(`/api/registros/${regAna}`);
+  assert.equal(r.dados.quantidade, 45);
+  assert.equal(r.dados.materia, 'Direito');
+  // Alterar só a foto mantém o resto.
+  r = await ana.put(`/api/registros/${regAna}`, formRegistro({ dia: HOJE, quantidade: 45, acertos: 40, materia: 'Direito' }, { foto: PNG, miniatura: null }));
+  assert.equal(r.status, 200);
+  r = await ana.get(`/api/registros/${regAna}/foto`);
+  assert.equal(r.headers.get('content-type'), 'image/png');
+
+  r = await bruno.del(`/api/registros/${regAna}`);
+  assert.equal(r.status, 403);
+  const extra = (await bruno.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 5 }))).dados.id;
+  r = await leticia.del(`/api/registros/${extra}`);
+  assert.equal(r.status, 200);
+  r = await bruno.get(`/api/registros/${extra}`);
+  assert.equal(r.status, 404);
+});
+
+test('página da pessoa com totais e sequência', async () => {
+  const idAna = (await ana.get('/api/eu')).dados.eu.id;
+  const r = await bruno.get(`/api/pessoas/${idAna}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.dados.pessoa.nome, 'Ana');
+  assert.equal(r.dados.hoje, 45);
+  assert.equal(r.dados.semana, 65);
+  assert.equal(r.dados.mes, 165);
+  assert.equal(r.dados.total, 165);
+  assert.equal(r.dados.sequencia, 1);
+  assert.equal(r.dados.melhor_dia.questoes, 100);
+  assert.equal(r.dados.materias[0].materia, 'Sem matéria');
+});
+
+test('desativar participante tira do ranking e encerra a sessão', async () => {
+  const lista = (await leticia.get('/api/usuarios')).dados;
+  const b = lista.find((u) => u.usuario === 'bruno');
+  let r = await leticia.put(`/api/usuarios/${b.id}`, { nome: 'Bruno', perfil: 'participante', ativo: false });
+  assert.equal(r.status, 200);
+  r = await bruno.get('/api/ranking');
+  assert.equal(r.status, 401);
+  r = await ana.get('/api/ranking?periodo=7');
+  assert.ok(!r.dados.linhas.some((l) => l.nome === 'Bruno'));
+
+  const eu = (await leticia.get('/api/eu')).dados.eu;
+  r = await leticia.put(`/api/usuarios/${eu.id}`, { nome: 'Letícia', perfil: 'participante', ativo: true });
+  assert.equal(r.status, 409);
+});
+
+test('o app e o healthcheck respondem', async () => {
+  let r = await fetch(`${base}/healthz`);
+  assert.equal(r.status, 200);
+  r = await fetch(`${base}/ranking`);
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /App Letícia/);
+});
