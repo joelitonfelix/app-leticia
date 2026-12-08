@@ -637,3 +637,22 @@ a.marca { color: var(--texto); text-decoration: none; }
 .checkin-foto { position: relative; }
 .checkin-mais { position: absolute; right: 3px; bottom: 3px; padding: 0 .3rem; border-radius: 6px; font-size: .66rem; font-weight: 600;
   background: rgba(0, 0, 0, .72); color: #fff; line-height: 1.4; }
+
+/* ---------- escolha do dia (hoje ou ontem) ---------- */
+.escolha-dia { border: 0; padding: 0; margin: 0; min-width: 0; }
+.escolha-dia legend { font-weight: 500; color: #e6e6e6; padding: 0; margin-bottom: .35rem; }
+.escolha-dia-opcoes { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.escolha-dia-opcoes label { cursor: pointer; }
+.escolha-dia-opcoes input { position: absolute; opacity: 0; pointer-events: none; }
+.escolha-dia-opcoes label > span {
+  display: grid; justify-items: center; gap: .1rem; padding: .7rem .5rem; border-radius: var(--raio-p);
+  background: var(--cartao-2); border: 1px solid var(--linha); text-align: center;
+}
+.escolha-dia-opcoes strong { font-weight: 500; }
+.escolha-dia-opcoes small { color: var(--suave); font-size: .82rem; }
+.escolha-dia-opcoes input:checked + span { background: var(--roxo); border-color: var(--roxo); box-shadow: 0 0 18px rgba(133, 56, 253, .45); }
+.escolha-dia-opcoes input:checked + span small { color: #efe8ff; }
+.escolha-dia-opcoes input:focus-visible + span { outline: 2px solid var(--roxo-medio); outline-offset: 3px; }
+.escolha-dia-opcoes .ocupado { cursor: not-allowed; }
+.escolha-dia-opcoes .ocupado > span { opacity: .5; border-style: dashed; }
+.escolha-dia .nota { display: block; margin-top: .45rem; }

@@ -52,6 +52,15 @@ function formRegistro(campos, { foto = JPEG, miniatura = PNG } = {}) {
   return f;
 }
 
+// Registros de dias que já fecharam (pela API só dá hoje e ontem): entram direto no banco.
+async function semear(usuario, dia, quantidade, acertos = null) {
+  const { rows } = await pool.query(
+    `insert into registros (usuario_id, dia, quantidade, acertos, foto, foto_mime, miniatura, miniatura_mime)
+     select id, $2, $3, $4, $5, 'image/jpeg', $5, 'image/jpeg' from usuarios where usuario = $1 returning id`,
+    [usuario, dia, quantidade, acertos, JPEG]);
+  return rows[0].id;
+}
+
 const leticia = cliente();
 const ana = cliente();
 const bruno = cliente();
@@ -146,10 +155,8 @@ test('registrar questões com foto', async () => {
   assert.equal(r.status, 200, JSON.stringify(r.dados));
   regAna = r.dados.id;
 
-  r = await ana.post('/api/registros', formRegistro({ dia: somarDias(HOJE, -3), quantidade: 20 }, { miniatura: null }));
-  assert.equal(r.status, 200);
-  r = await ana.post('/api/registros', formRegistro({ dia: somarDias(HOJE, -10), quantidade: 100 }));
-  assert.equal(r.status, 200);
+  await semear('ana', somarDias(HOJE, -3), 20);
+  await semear('ana', somarDias(HOJE, -10), 100);
 
   r = await bruno.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 50, acertos: 45 }));
   assert.equal(r.status, 200);
@@ -158,7 +165,8 @@ test('registrar questões com foto', async () => {
 });
 
 test('segunda foto opcional: envia, mostra, troca e tira', async () => {
-  const f = formRegistro({ dia: HOJE, quantidade: 5 });
+  const ONTEM = somarDias(HOJE, -1);
+  const f = formRegistro({ dia: ONTEM, quantidade: 5 }, { miniatura: null });
   f.append('foto2', new Blob([PNG], { type: 'image/png' }), 'metricas.png');
   let r = await ana.post('/api/registros', f);
   assert.equal(r.status, 200, JSON.stringify(r.dados));
@@ -173,18 +181,42 @@ test('segunda foto opcional: envia, mostra, troca e tira', async () => {
   assert.equal(r.dados.tem_foto2, false);
   assert.equal((await ana.get(`/api/registros/${regAna}/foto2`)).status, 404);
   // arquivo que não é imagem
-  const ruim = formRegistro({ dia: HOJE, quantidade: 5 });
+  const ruim = formRegistro({ dia: ONTEM, quantidade: 5 });
   ruim.append('foto2', new Blob([Buffer.from('texto')]), 'x.txt');
   r = await ana.post('/api/registros', ruim);
   assert.equal(r.status, 400);
   assert.match(r.dados.erro, /segunda foto/);
   // alterar sem mexer mantém; com remover_foto2 tira
-  r = await ana.put(`/api/registros/${id}`, formRegistro({ dia: HOJE, quantidade: 6 }, { foto: null, miniatura: null }));
+  r = await ana.put(`/api/registros/${id}`, formRegistro({ dia: ONTEM, quantidade: 6 }, { foto: null, miniatura: null }));
   assert.equal(r.status, 200);
   assert.equal((await ana.get(`/api/registros/${id}`)).dados.tem_foto2, true);
-  r = await ana.put(`/api/registros/${id}`, formRegistro({ dia: HOJE, quantidade: 6, remover_foto2: 1 }, { foto: null, miniatura: null }));
+  r = await ana.put(`/api/registros/${id}`, formRegistro({ dia: ONTEM, quantidade: 6, remover_foto2: 1 }, { foto: null, miniatura: null }));
   assert.equal((await ana.get(`/api/registros/${id}`)).dados.tem_foto2, false);
   assert.equal((await ana.del(`/api/registros/${id}`)).status, 200);
+});
+
+test('um check-in por dia, só de hoje ou de ontem', async () => {
+  const ONTEM = somarDias(HOJE, -1);
+  // A Ana já fez o de hoje: outro no mesmo dia é recusado.
+  let r = await ana.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 3 }));
+  assert.equal(r.status, 409);
+  assert.match(r.dados.erro, /já fez o check-in de hoje/);
+  // Dois envios ao mesmo tempo para ontem: só um entra.
+  const [a, b] = await Promise.all([1, 2].map(() => ana.post('/api/registros', formRegistro({ dia: ONTEM, quantidade: 3 }))));
+  assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+  const idOntem = (a.status === 200 ? a : b).dados.id;
+  // Mudar o de ontem para hoje (que já tem) é recusado; manter o dia, não.
+  r = await ana.put(`/api/registros/${idOntem}`, formRegistro({ dia: HOJE, quantidade: 4 }, { foto: null, miniatura: null }));
+  assert.equal(r.status, 409);
+  r = await ana.put(`/api/registros/${idOntem}`, formRegistro({ dia: ONTEM, quantidade: 4 }, { foto: null, miniatura: null }));
+  assert.equal(r.status, 200);
+  // Registro de um dia que já fechou não se altera (mas ainda se exclui).
+  const velho = await semear('ana', somarDias(HOJE, -5), 9);
+  r = await ana.put(`/api/registros/${velho}`, formRegistro({ dia: somarDias(HOJE, -5), quantidade: 90 }, { foto: null, miniatura: null }));
+  assert.equal(r.status, 403);
+  assert.match(r.dados.erro, /já fechou/);
+  assert.equal((await ana.del(`/api/registros/${velho}`)).status, 200);
+  assert.equal((await ana.del(`/api/registros/${idOntem}`)).status, 200);
 });
 
 test('registro inválido é recusado', async () => {
@@ -193,7 +225,7 @@ test('registro inválido é recusado', async () => {
     [formRegistro({ dia: HOJE, quantidade: 0 }), /quantas questões/],
     [formRegistro({ dia: HOJE, quantidade: 10, acertos: 11 }), /acertos/],
     [formRegistro({ dia: somarDias(HOJE, 1), quantidade: 10 }), /ainda não chegou/],
-    [formRegistro({ dia: somarDias(HOJE, -90), quantidade: 10 }), /últimos/],
+    [formRegistro({ dia: somarDias(HOJE, -2), quantidade: 10 }), /hoje ou de ontem/],
     [formRegistro({ dia: HOJE, quantidade: 10 }, { foto: Buffer.from('não é imagem') }), /JPG/],
   ];
   for (const [form, re] of casos) {
@@ -261,7 +293,7 @@ test('ranking de 7 dias, 30 dias e do desafio', async () => {
 });
 
 test('empate fica na mesma posição', async () => {
-  await bruno.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 10 }));
+  await bruno.post('/api/registros', formRegistro({ dia: somarDias(HOJE, -1), quantidade: 10 }));
   const r = await ana.get(`/api/ranking?grupo=${G}&periodo=7`);
   assert.deepEqual(r.dados.linhas.map((l) => `${l.nome}:${l.posicao}`), ['Letícia:1', 'Ana:2', 'Bruno:2']);
 });
@@ -458,7 +490,7 @@ test('mural, fotos e curtidas', async () => {
 });
 
 test('paginação do mural', async () => {
-  for (let i = 0; i < 22; i++) await bruno.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 1 }));
+  for (let i = 0; i < 22; i++) await semear('bruno', somarDias(HOJE, -2 - i), 1);
   let r = await ana.get('/api/registros');
   assert.equal(r.dados.registros.length, 20);
   assert.equal(r.dados.mais, true);
@@ -497,7 +529,7 @@ test('só quem registrou altera; quem registrou ou a administradora exclui', asy
 
   r = await bruno.del(`/api/registros/${regAna}`);
   assert.equal(r.status, 403);
-  const extra = (await bruno.post('/api/registros', formRegistro({ dia: HOJE, quantidade: 5 }))).dados.id;
+  const extra = await semear('bruno', somarDias(HOJE, -40), 5);
   r = await leticia.del(`/api/registros/${extra}`);
   assert.equal(r.status, 200);
   r = await bruno.get(`/api/registros/${extra}`);

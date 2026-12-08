@@ -43,7 +43,7 @@ Ninguém vê fotos, registros ou o desempenho de quem não está em nenhum grupo
 - A administradora também pode criar contas com uma senha provisória; a pessoa é obrigada a trocá-la ao entrar.
 - Cinco senhas erradas seguidas bloqueiam o usuário por 15 minutos.
 - Quem esquecer a senha pede à administradora uma nova senha provisória (Mais, Contas, Nova senha).
-- Só dá para registrar questões de hoje ou dos últimos 60 dias.
+- Um check-in por dia por pessoa, e só de hoje ou de ontem. Só dá para alterar os registros de hoje e de ontem (os mais antigos ainda podem ser excluídos).
 
 ## Como roda
 

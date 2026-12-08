@@ -11,7 +11,7 @@ const { dataValida, somarDias, hoje } = require('./datas');
 
 const PERFIS = { admin: 'Administrador', participante: 'Participante' };
 const MAX_QUESTOES = 2000; // por registro
-const DIAS_PARA_TRAS = 60; // até quantos dias atrás dá para registrar
+const DIAS_PARA_TRAS = 1; // só dá para registrar (e alterar) as questões de hoje e de ontem
 const MAX_FOTO = 8 * 1024 * 1024;
 const MAX_MINIATURA = 1024 * 1024;
 const POR_PAGINA = 20;
@@ -73,7 +73,7 @@ function diaDoRegistro(v) {
   const d = data(v, 'o dia');
   const h = hoje();
   if (d > h) throw new Erro(400, 'Não dá para registrar questões de um dia que ainda não chegou.');
-  if (d < somarDias(h, -DIAS_PARA_TRAS)) throw new Erro(400, `Só dá para registrar questões dos últimos ${DIAS_PARA_TRAS} dias.`);
+  if (d < somarDias(h, -DIAS_PARA_TRAS)) throw new Erro(400, 'Só dá para registrar as questões de hoje ou de ontem.');
   return d;
 }
 
@@ -783,21 +783,43 @@ function criarApp(pool) {
     const c = lerCampos(req.body || {});
     const f = lerFotos(req, true);
     const f2 = lerFoto2(req);
-    const { rows } = await pool.query(
+    // Um check-in por dia. A trava por pessoa evita dois envios ao mesmo tempo (toque duplo).
+    const c2 = await pool.connect();
+    try {
+      await c2.query('begin');
+      await c2.query('select pg_advisory_xact_lock(828002, $1)', [req.eu.id]);
+      await exigirDiaLivre(c2, req.eu.id, c.dia);
+      const { rows } = await c2.query(
       `insert into registros (usuario_id, dia, quantidade, acertos, observacao, foto, foto_mime, miniatura, miniatura_mime, foto2, foto2_mime)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
       [req.eu.id, c.dia, c.quantidade, c.acertos, c.observacao, f.foto, f.fotoMime, f.miniatura, f.miniaturaMime,
         f2 && f2.dados, f2 && f2.mime],
-    );
-    res.json({ id: rows[0].id });
+      );
+      await c2.query('commit');
+      res.json({ id: rows[0].id });
+    } catch (e) {
+      await c2.query('rollback');
+      throw e;
+    } finally {
+      c2.release();
+    }
   });
+
+  async function exigirDiaLivre(db, usuarioId, dia, menosId = 0) {
+    const { rows } = await db.query('select id from registros where usuario_id = $1 and dia = $2 and id <> $3 limit 1', [usuarioId, dia, menosId]);
+    if (rows[0]) {
+      throw new Erro(409, `Você já fez o check-in ${dia === hoje() ? 'de hoje' : 'de ontem'}. Para mudar, altere o registro desse dia.`, `dia-ocupado:${rows[0].id}`);
+    }
+  }
 
   // Só quem registrou altera. A foto é opcional na alteração (sem foto, mantém a anterior).
   api.put('/registros/:id', receberFotos, async (req, res) => {
     const id = inteiro(req.params.id);
     const r = await buscarRegistro(pool, req.eu, id);
     if (r.usuario_id !== req.eu.id) throw new Erro(403, 'Só quem registrou pode alterar.');
+    if (r.dia < somarDias(hoje(), -DIAS_PARA_TRAS)) throw new Erro(403, 'Esse dia já fechou: só dá para alterar os registros de hoje e de ontem.');
     const c = lerCampos(req.body || {});
+    if (c.dia !== r.dia) await exigirDiaLivre(pool, req.eu.id, c.dia, id);
     const f = lerFotos(req, false);
     const f2 = lerFoto2(req);
     if (f2) await pool.query('update registros set foto2=$2, foto2_mime=$3 where id=$1', [id, f2.dados, f2.mime]);

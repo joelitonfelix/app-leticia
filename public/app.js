@@ -711,7 +711,7 @@ async function telaRegistro(par, id) {
       </div>
     </article>
     ${meu || ehAdmin() ? h`<div class="botoes">
-      ${meu ? h`<a class="botao secundario" href="#/editar/${r.id}">Alterar</a>` : ''}
+      ${meu && r.dia >= somarDias(E.hoje, -1) ? h`<a class="botao secundario" href="#/editar/${r.id}">Alterar</a>` : ''}
       <button type="button" class="botao secundario perigo" data-acao="excluir-registro" data-id="${r.id}">Excluir</button>
     </div>` : ''}`);
 }
@@ -747,8 +747,39 @@ async function telaFormRegistro(par, id) {
     r = await api('GET', `/api/registros/${id}`);
     if (r.usuario_id !== E.eu.id) { ir(`#/registro/${id}`); return; }
   }
+  // Um check-in por dia, só de hoje ou de ontem: vê quais desses dias já têm registro.
+  const ontem = somarDias(E.hoje, -1);
+  if (editando && r.dia < ontem) {
+    pintar(h`<div class="vazio-grande"><p><strong>Esse dia já fechou.</strong></p>
+      <p>Só dá para alterar os registros de hoje e de ontem.</p>
+      <div class="botoes"><a class="botao secundario" href="#/registro/${id}">Voltar ao registro</a></div></div>`);
+    return;
+  }
+  const meus = (await api('GET', `/api/registros?usuario=${E.eu.id}&de=${ontem}&ate=${E.hoje}`)).registros;
+  const ocupado = {};
+  for (const x of meus) if (x.id !== Number(id)) ocupado[x.dia] = x.id;
+  const dias = [{ dia: E.hoje, rotulo: 'Hoje' }, { dia: ontem, rotulo: 'Ontem' }];
+  if (!editando && ocupado[E.hoje] && ocupado[ontem]) {
+    pintar(h`<div class="vazio-grande"><p><strong>Check-ins em dia!</strong></p>
+      <p>Você já registrou as questões de hoje e de ontem. Para mudar alguma coisa, altere o registro do dia.</p>
+      <div class="botoes">
+        <a class="botao secundario" href="#/editar/${ocupado[E.hoje]}">Alterar o de hoje</a>
+        <a class="botao secundario" href="#/editar/${ocupado[ontem]}">Alterar o de ontem</a>
+      </div></div>`);
+    return;
+  }
+  const escolhido = editando ? r.dia : (ocupado[E.hoje] ? ontem : E.hoje);
   $('#tela').innerHTML = paraHtml(h`
     <form data-form="registro" ${editando ? cru(`data-id="${id}"`) : ''} class="formulario" novalidate>
+      <fieldset class="campo escolha-dia"><legend>Dia</legend>
+        <div class="escolha-dia-opcoes">
+          ${dias.map((d) => h`<label class="${ocupado[d.dia] ? 'ocupado' : ''}">
+            <input type="radio" name="dia" value="${d.dia}" ${d.dia === escolhido ? cru('checked') : ''} ${ocupado[d.dia] ? cru('disabled') : ''}>
+            <span><strong>${d.rotulo}</strong><small>${ocupado[d.dia] ? 'já registrado' : dataCurta(d.dia)}</small></span>
+          </label>`)}
+        </div>
+        ${dias.filter((d) => ocupado[d.dia]).map((d) => h`<small class="nota">Um check-in por dia. Para mudar o de ${d.rotulo.toLowerCase()}, <a href="#/editar/${ocupado[d.dia]}">altere o registro</a>.</small>`)}
+      </fieldset>
       <label class="foto-escolha">
         <input type="file" name="foto" accept="image/*" data-acao-mudar="previa-foto" class="so-leitor">
         <span class="foto-previa" id="previa">
@@ -768,7 +799,6 @@ async function telaFormRegistro(par, id) {
         <label class="campo"><span>Questões feitas</span><input name="quantidade" type="number" inputmode="numeric" min="1" max="${E.maxQuestoes}" required value="${r.quantidade}"></label>
         <label class="campo"><span>Acertos <small>(opcional)</small></span><input name="acertos" type="number" inputmode="numeric" min="0" max="${E.maxQuestoes}" value="${r.acertos ?? ''}"></label>
       </div>
-      <label class="campo"><span>Dia</span><input name="dia" type="date" required value="${r.dia}" min="${somarDias(E.hoje, -E.diasParaTras)}" max="${E.hoje}"></label>
       <label class="campo"><span>Observação <small>(opcional)</small></span><textarea name="observacao" rows="2" maxlength="500" placeholder="Ex.: simulado da banca, revisão de crase">${r.observacao || ''}</textarea></label>
       <div class="botoes"><button type="submit" class="botao primario grande">${editando ? 'Salvar alteração' : 'Registrar'}</button></div>
     </form>`);
